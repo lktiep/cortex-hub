@@ -6,6 +6,8 @@ import type {
   TaskResult,
 } from '@cortex/shared-types';
 import { auditPatch, prepareBrief, type Brief, type Lookup } from './auto-context.js';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import os from 'node:os';
 import { createActivity, pathStripper } from './activity.js';
 import type { Classification, EngineAdapter, ProgressItem, RunOutput } from './engines/types.js';
@@ -131,6 +133,21 @@ async function headCommit(dir: string): Promise<string> {
   const head = await git(['rev-parse', 'HEAD'], { cwd: dir });
   if (head.code !== 0) throw new Error(`reading the branch head failed: ${gitTail(head)}`);
   return head.stdout.trim();
+}
+
+// Include new files in the test snapshot without changing what the test sees staged.
+async function testTree(cwd: string): Promise<string | null> {
+  const dir = await mkdtemp(join(os.tmpdir(), 'cortex-check-'));
+  try {
+    const opts = { cwd, env: { GIT_INDEX_FILE: join(dir, 'index') } };
+    for (const command of [['read-tree', 'HEAD'], ['add', '-A']]) {
+      if ((await git(command, opts)).code !== 0) return null;
+    }
+    const tree = await git(['write-tree'], opts);
+    return tree.code === 0 ? tree.stdout.trim() : null;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }
 
 interface Wip {
@@ -351,7 +368,7 @@ export async function runTask(
     // 3. engine
     const testCommand = nonEmpty(task.testCommand) ?? project.test;
     if (strict || (deps.lookup && deps.env.CORTEX_CONTEXT !== 'off' && task.context['contextPolicy'] !== 'off')) {
-      brief = await prepareBrief(task, worktree, deps.lookup, signal);
+      brief = await prepareBrief(task, worktree, deps.lookup, signal, strict);
       if (signal.aborted) return aborted();
       activity.phase(`Cortex: ${brief.source}, ${brief.paths.length} paths`);
       if (strict && !brief.paths.length) {
@@ -391,6 +408,7 @@ export async function runTask(
     // 5. tests
     let testOutput: string | undefined;
     let testError: string | null = null;
+    const tested = strict && testCommand !== null ? await testTree(worktree) : null;
     if (testCommand !== null) {
       activity.phase(`tests: ${testCommand}`);
       const tests = await runShell(testCommand, worktree, shellOpts);
@@ -428,11 +446,28 @@ export async function runTask(
     if (commit === null) return noChanges();
     committed = true;
 
+    let evidence: TaskResult['contextEvidence'];
     if (brief?.paths.length) {
       const audit = await auditPatch(worktree, `origin/${task.baseBranch}`, commit, brief, strict);
       needsReview = audit.review;
       activity.phase(audit.note);
       engineSummary = [audit.note, engineSummary].join('\n');
+      if (strict) {
+        const tree = await git(['rev-parse', commit + '^{tree}'], { cwd: worktree });
+        const verified = tested !== null && tree.code === 0 && tree.stdout.trim() === tested;
+        if (audit.review || !verified || testError !== null || early !== null || audit.changed.length > 100) {
+          keepWorktree = true;
+          const reason = audit.review ? 'scope mismatch' : testError ?? early ?? (testCommand === null
+            ? 'no test configured' : !verified ? 'tested tree does not match the commit' : 'patch exceeds evidence limit');
+          const summary = `Cortex held local commit ${commit} (${reason}). No final push.\n${engineSummary}`;
+          return testError === null ? complete('review', { summary, ...withTests })
+            : complete('failed', { summary, error: testError, ...withTests });
+        }
+        evidence = {
+          taskId: task.id, attempt: task.attempt, commit, paths: audit.changed, testsPassed: true,
+          source: brief.source === 'assigned' ? 'assigned' : 'search',
+        };
+      }
     }
 
     // 7. push and pull request; a pre-push hook may run the whole verify again
@@ -474,6 +509,7 @@ export async function runTask(
         : engineSummary;
     const result: TaskResult = {
       summary,
+      ...(evidence ? { contextEvidence: evidence } : {}),
       ...(pr.prUrl !== undefined ? { prUrl: pr.prUrl } : {}),
       branch: task.branch,
       commit,

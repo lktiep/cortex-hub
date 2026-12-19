@@ -812,6 +812,10 @@ conductorRouter.put('/:id', async (c) => {
     const existing = getTask(id)
     if (!existing) return c.json({ error: 'Task not found' }, 404)
 
+    if (taskContext(existing).contextPolicy === 'required' && context && 'contextPolicy' in context && context.contextPolicy !== 'required') {
+      return c.json({ error: 'required context cannot be downgraded' }, 409)
+    }
+
     // Block agents from completing/progressing a task that awaits user strategy approval
     if (existing.status === 'strategy_review' && status && status !== 'strategy_review') {
       return c.json({ error: 'Task is awaiting strategy approval — only the dashboard can change its status' }, 403)
@@ -832,7 +836,7 @@ conductorRouter.put('/:id', async (c) => {
       }
       const req: ReviewRequest = { verdict: status === 'approved' ? 'approve' : 'reject' }
       if (note !== undefined) req.feedback = note
-      const by = completedBy ?? header
+      const by = taskContext(existing).contextPolicy === 'required' ? header ?? completedBy : completedBy ?? header
       if (by) req.by = by
       outcome = reviewTask(id, req, header ? 'mcp' : 'dashboard')
       noted = note !== undefined
@@ -914,7 +918,8 @@ conductorRouter.post('/:id/review', async (c) => {
     const header = headerOwner(c)
     const req: ReviewRequest = { verdict }
     if (feedback !== undefined) req.feedback = feedback
-    const reviewer = by ?? header
+    const target = getTask(id)
+    const reviewer = target && taskContext(target).contextPolicy === 'required' ? header ?? by : by ?? header
     if (reviewer !== undefined) req.by = reviewer
 
     const outcome = reviewTask(id, req, header ? 'mcp' : 'dashboard')

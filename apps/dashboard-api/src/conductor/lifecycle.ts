@@ -419,6 +419,30 @@ export function recordProgress(
   })()
 }
 
+// A result summary or REST update alone is not a worker receipt. Bind the
+// evidence recorded at completion to this exact assignment and published patch.
+function contextReceipt(task: TaskRow, result: TaskResult | null): string | null {
+  const proof = result?.contextEvidence
+  if (!proof || !result || proof.taskId !== task.id || proof.attempt !== task.attempt ||
+      result.branch !== task.branch || typeof result.commit !== 'string' ||
+      !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(result.commit) || proof.commit !== result.commit ||
+      proof.testsPassed !== true || result.error || !Array.isArray(proof.paths) ||
+      !proof.paths.length || proof.paths.length > 100) return null
+  const files = stringList(task.files)
+  if (proof.source !== (files.length ? 'assigned' : 'search')) return null
+  if (proof.paths.some(p => typeof p !== 'string' || !p || p.length > 240 ||
+      p.split('/').some(part => !part || part === '.' || part === '..') ||
+      (files.length && !files.includes(p)))) return null
+  return JSON.stringify([task.attempt, result.commit, proof.source, proof.paths])
+}
+
+function hasContextReceipt(task: TaskRow): boolean {
+  const receipt = contextReceipt(task, parseJson<TaskResult | null>(task.result, null))
+  return receipt !== null && !!db.prepare(
+    "SELECT 1 FROM conductor_task_logs WHERE task_id = ? AND agent_id = ? AND action = 'context_checked' AND message = ? LIMIT 1"
+  ).get(task.id, task.assigned_to_agent, receipt)
+}
+
 /**
  * `failed` → `failAttempt`. `review`, or `completed` with `review_required` → `review`
  * and the lead is told. Otherwise `completed`. With `agentId` null (REST/MCP)
@@ -444,6 +468,10 @@ export function completeTask(
     if (status === 'review' || task.review_required === 1 || taskContext(task).contextPolicy === 'required') {
       db.prepare("UPDATE conductor_tasks SET status = 'review', result = ?, lease_expires_at = NULL WHERE id = ?")
         .run(JSON.stringify(result), taskId)
+      if (agentId !== null && taskContext(task).contextPolicy === 'required') {
+        const receipt = contextReceipt(task, result)
+        if (receipt) logTask(taskId, agentId, 'context_checked', receipt)
+      }
       dropHandoff(task)
       logTask(taskId, by, 'review', result.summary.slice(0, LOG_MESSAGE_MAX))
       const updated = current(taskId)
@@ -720,6 +748,12 @@ export function reviewTask(taskId: string, req: ReviewRequest, via: 'mcp' | 'das
     const now = Date.now()
 
     if (req.verdict === 'approve') {
+      if (task.kind === 'work' && taskContext(task).contextPolicy === 'required' && via === 'mcp') {
+        if (by === task.assigned_to_agent) return refused({ ok: false, status: 403, error: 'another reviewer must approve this task' })
+        if (!hasContextReceipt(task)) {
+          return refused({ ok: false, status: 409, error: 'Missing worker scope and test evidence for this attempt. Rework or review manually in the dashboard.' })
+        }
+      }
       if (task.kind === 'gate' && !allCompleted(stringList(task.depends_on))) {
         return refused({ ok: false, status: 409, error: 'dependencies not complete' })
       }

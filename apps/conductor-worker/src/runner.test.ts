@@ -1183,3 +1183,54 @@ it('required mode cannot be turned off by task metadata or a full prompt', async
   expect(result.kind).toBe('review');
   expect(e.inputs).toHaveLength(0);
 });
+
+describe('strict worker verification', () => {
+  const scope = { files: ['engine.txt'], context: { contextPolicy: 'required' } };
+
+  it('attaches evidence from a passing test and the pushed commit', async () => {
+    const h = harness(fakeEngine().adapter);
+    const out = await run(makeTask({ ...scope, testCommand: 'echo passed' }), h);
+    expect(msgOf(out).result.contextEvidence).toEqual({
+      taskId: TASK_ID, attempt: 3, commit: remoteSha(), source: 'assigned', paths: ['engine.txt'], testsPassed: true,
+    });
+  });
+
+  it.each(['echo extra > extra.txt', 'echo change > engine.txt', null])(
+    'keeps an unverified patch local when testing with %s', async testCommand => {
+      const h = harness(fakeEngine().adapter);
+      const out = await run(makeTask({ ...scope, testCommand }), h);
+      expect(out).toMatchObject({ kind: 'review', msg: { result: { summary: expect.stringContaining('No final push') } } });
+      expect(h.ghCalls).toEqual([]);
+      expect(existsSync(dirOf())).toBe(true);
+      expect(fx.run(fx.origin, ['branch', '--list', BRANCH]).trim()).toBe('');
+    });
+
+  it('holds an off-scope patch even with a green test', async () => {
+    const h = harness(fakeEngine().adapter);
+    const result = await run(makeTask({ ...scope, files: ['README.md'], testCommand: 'echo passed' }), h);
+    expect(result).toMatchObject({ kind: 'review', msg: { result: { summary: expect.stringContaining('scope mismatch') } } });
+    expect(fx.run(fx.origin, ['branch', '--list', BRANCH]).trim()).toBe('');
+  });
+
+  it('does not publish a failed test as a success', async () => {
+    const h = harness(fakeEngine().adapter);
+    const result = await run(makeTask({ ...scope, testCommand: 'exit 1' }), h);
+    expect(result.kind).toBe('failed');
+    expect(fx.run(fx.origin, ['branch', '--list', BRANCH]).trim()).toBe('');
+  });
+
+  it('uses the task checkout for exact JSON keys missing from the vector index', async () => {
+    publishOnMain({ 'src/settings.ts': 'export const retryBudget = 4;', 'config/app.json': '{"retryBudget": 4}',
+      'config/secrets.json': '{"retryBudget": 123}', 'config/other.json': '{"retryBudget": "private-value"}' });
+    const e = fakeEngine({ run: ({ cwd }) => { writeChange(cwd, 'src/settings.ts'); return { exitCode: 0 }; } });
+    const h = harness(e.adapter);
+    h.deps.lookup = async () => [{ path: 'src/settings.ts' }, { path: 'absent.ts' }];
+    const result = await run(makeTask({
+      title: 'Fix retryBudget in JSON', context: { contextPolicy: 'required' }, testCommand: 'echo done',
+    }), h);
+    expect(e.inputs[0]?.prompt).toContain('config/app.json');
+    expect(e.inputs[0]?.prompt).toContain('1|{"retryBudget": 4}');
+    expect(e.inputs[0]?.prompt).not.toMatch(/private-value|123\}|absent\.ts|secrets\.json/);
+    expect(msgOf(result).result.contextEvidence?.source).toBe('search');
+  });
+});

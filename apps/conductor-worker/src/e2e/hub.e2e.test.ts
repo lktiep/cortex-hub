@@ -248,7 +248,10 @@ describe.skipIf(
       projectId,
       tasks: [
         { key: 'G', title: `conductor e2e ${RUN}`, kind: 'group' },
-        { key: 'A', title: TITLES.A, ...common, reviewRequired: true },
+        {
+          key: 'A', title: TITLES.A, ...common, reviewRequired: false, files: ['README.md'],
+          context: { contextPolicy: 'required', testCommand: 'grep -q "edited by the fake agy" README.md' },
+        },
         {
           key: 'B',
           title: TITLES.B,
@@ -350,6 +353,12 @@ describe.skipIf(
     expect(t.A.assigned_at).not.toBeNull();
     expect(parseJson<{ prUrl?: string }>(t.A.result, 'A.result').prUrl).toBe(PR_URL);
     expect(t.A.branch).not.toBeNull();
+    expect(parseJson(t.A.result, 'A.result')).toMatchObject({
+      contextEvidence: {
+        taskId: idOf('A'), attempt: t.A.attempt, commit: originGit(['rev-parse', t.A.branch ?? '']),
+        paths: ['README.md'], testsPassed: true, source: 'assigned',
+      },
+    });
     expect(originGit(['log', '-1', '--format=%s', t.A.branch ?? ''])).toBe(`A: ${TITLES.A}`);
     for (const key of ['B', 'C'] as const) {
       expect(t[key].status, key).toBe('blocked');

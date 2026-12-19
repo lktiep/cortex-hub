@@ -891,3 +891,10 @@ describe('DELETE /:id', () => {
     expect((await call('DELETE', '/nope')).status).toBe(404)
   })
 })
+
+it('keeps the required context policy when merging metadata', async () => {
+  insertTask(testDb, { id: 'locked', context: JSON.stringify({ contextPolicy: 'required' }) })
+  const response = await call('PUT', '/locked', { context: { contextPolicy: 'off' } })
+  expect(response.status).toBe(409)
+  expect(ctx('locked').contextPolicy).toBe('required')
+})

@@ -303,6 +303,10 @@ tasksRouter.patch('/:id', async (c) => {
     if (merging && (typeof contextPatch !== 'object' || contextPatch === null || Array.isArray(contextPatch))) {
       return c.json({ error: 'context must be an object' }, 400)
     }
+    if (merging && taskContext(existing).contextPolicy === 'required' && 'contextPolicy' in (contextPatch as object)
+      && (contextPatch as Record<string, unknown>).contextPolicy !== 'required') {
+      return c.json({ error: 'required context cannot be downgraded' }, 409)
+    }
     const owned = merging ? LIFECYCLE_CONTEXT_KEYS.filter((k) => k in (contextPatch as object)) : []
     if (owned.length > 0) return c.json({ error: `context keys owned by the lifecycle: ${owned.join(', ')}` }, 400)
 
@@ -364,8 +368,10 @@ tasksRouter.patch('/:id', async (c) => {
       } else if (status === 'approved' || status === 'rejected') {
         const req: ReviewRequest = { verdict: status === 'approved' ? 'approve' : 'reject' }
         if (feedback !== undefined) req.feedback = feedback
-        if (agentId !== undefined) req.by = agentId
-        outcome = reviewTask(id, req, 'dashboard')
+        const owner = c.req.header('X-API-Key-Owner') || undefined
+        const reviewer = owner ?? agentId
+        if (reviewer !== undefined) req.by = reviewer
+        outcome = reviewTask(id, req, owner ? 'mcp' : 'dashboard')
       } else if (status === 'cancelled') {
         outcome = cancelTask(id, agentId ?? 'dashboard')
       } else {

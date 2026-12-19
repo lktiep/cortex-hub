@@ -482,6 +482,35 @@ it('holds a required task for review even when a custom worker claims completion
   running('scope', 'w1', { context: JSON.stringify({ contextPolicy: 'required' }), review_required: 0 })
   expect(completeTask('scope', 'w1', 'completed', { summary: 'all checks passed' }).ok).toBe(true)
   expect(row('scope').status).toBe('review')
-  expect(reviewTask('scope', { verdict: 'approve' }, 'mcp').ok).toBe(true)
+  expect(reviewTask('scope', { verdict: 'approve' }, 'mcp')).toMatchObject({ ok: false, status: 409 })
+  expect(reviewTask('scope', { verdict: 'approve' }, 'dashboard').ok).toBe(true)
   expect(row('scope').status).toBe('completed')
+})
+
+describe('required context evidence', () => {
+  const commit = 'a'.repeat(40)
+  const proof = { source: 'assigned' as const, taskId: 't', attempt: 1, paths: ['main.ts'], commit, testsPassed: true }
+  const result = { summary: 'done', branch: 'cx/t', commit, contextEvidence: proof }
+  beforeEach(() => {
+    running('t', 'w1', { context: JSON.stringify({ contextPolicy: 'required' }), files: '["main.ts"]' })
+  })
+
+  it('accepts a matching worker result for a different reviewer', () => {
+    expect(completeTask('t', 'w1', 'completed', result, 1).ok).toBe(true)
+    expect(row('t').status).toBe('review')
+    expect(reviewTask('t', { verdict: 'approve', by: 'w1' }, 'mcp')).toMatchObject({ status: 403 })
+    expect(reviewTask('t', { verdict: 'approve', by: 'lead' }, 'mcp').ok).toBe(true)
+  })
+
+  it.each([{ attempt: 2 }, { testsPassed: false }, { commit: 'b'.repeat(40) }, { paths: ['other.ts'] }, { taskId: 'wrong' }])(
+    'does not accept a mismatched receipt %j', (bad) => {
+      completeTask('t', 'w1', 'review', { ...result, contextEvidence: { ...proof, ...bad } }, 1)
+      expect(reviewTask('t', { verdict: 'approve' }, 'mcp')).toMatchObject({ status: 409 })
+      expect(row('t').status).toBe('review')
+    })
+
+  it('rejects a receipt supplied only by REST', () => {
+    completeTask('t', null, 'completed', result)
+    expect(reviewTask('t', { verdict: 'approve' }, 'mcp')).toMatchObject({ status: 409 })
+  })
 })

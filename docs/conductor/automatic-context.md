@@ -21,6 +21,12 @@ For a change that needs an explicit check, pass this payload to `cortex_task_cre
 - The compact lookup sends at most 480 characters of title and description to the project's configured search service. Keep credentials out of tasks. It skips snippets and graph expansion. Other MCP clients can request the same format with `cortex_code_search({projectId, query, compact: true})`. It applies to a single repository. A worker waits at most 2.5 seconds for its search. Task creation has a separate 2.5 second budget.
 - The common runner handles Claude Code, Codex, Gemini and agy. A custom worker must consume task context itself. An unrelated standalone CLI session receives nothing.
 
+## Grounding a required task
+
+When files are inferred, the updated worker also selects up to three small source excerpts (2,200 characters combined) from the current HEAD. It ranks lines by identifiers in the task, split names, numbers and search line hints. For JSON tasks it can recover up to two configuration paths by matching exact keys in tracked configuration files. This helps with files missing from the vector index. Assigned file lists remain authoritative and get no automatic excerpts.
+
+The worker reads regular Git blobs up to 512 KiB. It skips common sensitive paths and filters likely credentials. Treat the filter as best effort. Excerpts are untrusted repository data sent to the selected engine in its prompt. They are not added to the shared task by this step. Use a permitted model for the repository.
+
 ## Enforcement
 
 | Policy | Missing or oversized context | Git evidence | Hub |
@@ -30,7 +36,11 @@ For a change that needs an explicit check, pass this payload to `cortex_task_cre
 | Task `context.contextPolicy=required` | Same checks on the updated worker | Same strict checks | The Hub requires a review decision even if a custom worker reports success. |
 | `off` on the task or worker | Skip the respective automatic lookup | Existing explicit files stay in the prompt. | A required policy takes priority. |
 
-The Hub persists the review flag at creation for required work. Normal failed tests remain failures. The review gate controls task completion and dependent work. It does not sandbox shell access or block the existing task branch push and PR workflow. Reviewers should inspect the attached commit and tests before approval. The diff covers the entire task branch against its merge base, including earlier attempts. Renames count both paths.
+With either required setting the updated worker snapshots the proposed Git tree in a temporary index before running tests. It checks the final commit tree against this snapshot, including changes made by hooks. The diff covers the entire task branch against its merge base, including earlier attempts. Renames count both paths. Configure a meaningful task or project test command. A missing test, failed test, tree mismatch or failed scope check prevents the normal final push and PR. The worker retains the local patch for inspection. An allowed empty result still needs review. Existing WIP recovery and quota handoff can still publish unfinished work. These checks do not sandbox shell access.
+
+Set the task policy for Hub enforcement across workers. The Hub retains review requirements and records a receipt from the assigned worker over the worker connection, bound to the task, attempt, commit, scope source and changed paths. Ordinary MCP approval requires a matching receipt with passing tests and a reviewer name different from the assigned worker. A REST result alone cannot create this receipt. A custom worker needs to implement the same protocol. A dashboard reviewer can manually override after inspecting the code and tests. The Hub trusts worker reports and reviewer identity. It does not independently execute the tests or authenticate the human behind a reviewer name.
+
+Roll out the shared types, Hub and worker together. Start with the task setting on a small batch. Inspect review holds for missing paths before expanding coverage. To return to default behavior omit the policy on new tasks and unset the worker environment override. Existing required tasks keep their review gate.
 
 ## Verification
 

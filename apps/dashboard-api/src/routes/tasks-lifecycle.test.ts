@@ -350,3 +350,12 @@ describe('DELETE /:id', () => {
     expect(row('dep')).toBeUndefined()
   })
 })
+
+it('keeps MCP reviews on the legacy route subject to required evidence', async () => {
+  insertTask(testDb, { id: 't1', status: 'review', assigned_to_agent: 'w1', context: JSON.stringify({ contextPolicy: 'required' }) })
+  const body = { status: 'approved', agentId: 'dashboard' }
+  expect((await call('PATCH', '/t1', body, { 'X-API-Key-Owner': 'w1' })).status).toBe(403)
+  expect((await call('PATCH', '/t1', body, { 'X-API-Key-Owner': 'lead' })).status).toBe(409)
+  expect(row('t1')?.status).toBe('review')
+  expect((await call('PATCH', '/t1', { status: 'approved' })).status).toBe(200)
+})
