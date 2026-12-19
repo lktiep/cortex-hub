@@ -221,7 +221,7 @@ export function createTree(
         JSON.stringify(t.requiredCapabilities ?? []), JSON.stringify(deps), JSON.stringify(t.context ?? {}), owner, key,
         p.kind, p.kind === 'gate' ? t.approver ?? 'user' : null, t.executor ?? null, t.model ?? null, t.effort ?? null,
         t.fallback === undefined ? null : JSON.stringify(t.fallback), JSON.stringify(p.files), t.branch ?? null,
-        t.pinnedAgent ?? null, p.kind === 'work' ? (t.reviewRequired ?? true ? 1 : 0) : 0,
+        t.pinnedAgent ?? null, p.kind === 'work' && (t.context?.contextPolicy === 'required' || t.reviewRequired !== false) ? 1 : 0,
       )
       logTask(idOf(key), owner, 'created', `tree task ${key}`)
     }

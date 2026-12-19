@@ -9,6 +9,7 @@ import { isAlive, readPid } from './daemon.js';
 
 /** The worker's own variables a restart sets again. The key, agent id and hub travel apart. */
 export const REMEMBERED_ENV: readonly string[] = [
+  'CORTEX_CONTEXT',
   'CORTEX_SETUP_CMD',
   'CORTEX_TEST_CMD',
   'CORTEX_AGY_MODE',

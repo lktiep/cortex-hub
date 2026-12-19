@@ -147,3 +147,11 @@ describe('cortex_code_search under its ranked files', () => {
     expect(res.content[0]!.text).not.toContain('flows in game-client')
   })
 })
+
+it('compact search only queries the named project and returns structured locations', async () => {
+  const res = await codeSearch()({ query: 'login', projectId: 'p1', compact: true, branch: 'main', limit: 100 })
+  expect(asked('code-search')).toEqual([{ query: 'login', projectId: 'p1', branch: 'main', limit: 10 }])
+  expect(asked('search')).toHaveLength(0)
+  expect(asked('cypher')).toHaveLength(0)
+  expect(res).toMatchObject({ content: [{ text: 'src/login.ts:3' }], structuredContent: { candidates: [{ path: 'src/login.ts', line: 3 }] } })
+})

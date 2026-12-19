@@ -1127,3 +1127,59 @@ describe('runTask', () => {
     expect(remoteHas('task/quota')).toBe(false);
   });
 });
+
+describe('automatic Cortex context', () => {
+  it('queries once, filters stale paths, and checks the commit independently of the answer', async () => {
+    const e = fakeEngine({ summary: 'Only touched README.md' });
+    const h = harness(e.adapter);
+    const lookup = vi.fn(async () => [
+      { path: '../secret' }, { path: 'deleted.ts' }, { path: 'README.md', line: 1 }, { path: 'README.md', line: 2 },
+    ]);
+    h.deps.lookup = lookup;
+    const result = await run(makeTask(), h);
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(e.inputs[0]?.prompt).toContain('README.md:1');
+    expect(e.inputs[0]?.prompt).not.toMatch(/deleted.ts|secret|README.md:2/);
+    expect(result).toMatchObject({ kind: 'review', msg: { status: 'review', result: { summary: expect.stringContaining('0/1 paths matched') } } });
+  });
+
+  it('uses explicit scope for new files without a search or duplicate prompt', async () => {
+    const e = fakeEngine();
+    const h = harness(e.adapter);
+    const lookup = vi.fn(async () => []);
+    h.deps.lookup = lookup;
+    const out = await run(makeTask({ files: ['engine.txt'] }), h);
+    expect(lookup).not.toHaveBeenCalled();
+    expect(msgOf(out).result.summary).toContain('1/1 paths matched');
+    expect(out.kind).toBe('completed');
+  });
+
+  it('requires review on a partial match in required mode', async () => {
+    const e = fakeEngine({ run: ({ cwd }) => {
+      writeChange(cwd);
+      writeChange(cwd, 'extra.txt');
+      return { exitCode: 0 };
+    } });
+    const h = harness(e.adapter);
+    h.deps.lookup = async () => [];
+    const out = await run(makeTask({ files: ['engine.txt'], context: { contextPolicy: 'required' } }), h);
+    expect(out).toMatchObject({ kind: 'review', msg: { result: { summary: expect.stringContaining('1/2 paths matched') } } });
+  });
+
+  it('does not launch an engine without required evidence', async () => {
+    const e = fakeEngine();
+    const h = harness(e.adapter);
+    h.deps.lookup = async () => { throw new Error('unavailable'); };
+    expect((await run(makeTask({ context: { contextPolicy: 'required' } }), h)).kind).toBe('review');
+    expect(e.inputs).toHaveLength(0);
+  });
+});
+
+it('required mode cannot be turned off by task metadata or a full prompt', async () => {
+  const e = fakeEngine({ promptLength: p => p.includes('## Cortex candidates') ? PROMPT_LIMIT + 1 : p.length });
+  const h = harness(e.adapter, { env: { CORTEX_CONTEXT: 'required' } });
+  h.deps.lookup = async () => [{ path: 'README.md' }];
+  const result = await run(makeTask({ context: { contextPolicy: 'off' } }), h);
+  expect(result.kind).toBe('review');
+  expect(e.inputs).toHaveLength(0);
+});

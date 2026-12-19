@@ -618,7 +618,7 @@ conductorRouter.post('/', async (c) => {
       b.fallback === undefined || b.fallback === null ? null : JSON.stringify(b.fallback),
       JSON.stringify(files),
       b.branch ?? null,
-      b.reviewRequired ? 1 : 0,
+      (b.reviewRequired || b.metadata?.contextPolicy === 'required') ? 1 : 0,
     )
 
     logTask(id, createdByAgent, 'created', parentTaskId ? `Subtask of ${parentTaskId}` : undefined)

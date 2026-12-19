@@ -24,6 +24,7 @@ import type { WorkerState } from './state.js';
 import { WORKER_VERSION } from './version.js';
 
 export interface WorkerDeps {
+  lookupFor?: (projectId: string) => NonNullable<RunnerDeps['lookup']>;
   agentId: string;
   hostname: string;
   repo: string;
@@ -325,6 +326,7 @@ export class Worker {
 
   private settle(task: AssignedTask, outcome: RunOutcome): void {
     switch (outcome.kind) {
+      case 'review':
       case 'completed':
       case 'failed':
       case 'quota':
@@ -349,12 +351,14 @@ export class Worker {
   }
 
   private runnerDeps(adapter: EngineAdapter): RunnerDeps {
+    const project = this.state.lastRegistered?.projectId;
     const { repo, remote, paths, gh, logger, env, engineTimeoutMs, identity } = this.deps;
     return {
       repo,
       remote,
       paths,
       adapter,
+      lookup: project ? this.deps.lookupFor?.(project) : undefined,
       send: (m) => {
         this.deps.send(m);
       },

@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import type { Env } from '../types.js'
 import { PRIORITY_LABELS } from '@cortex/shared-types'
+import { taskLocations, locationText, type Location } from './task-locations.js'
 import { apiCall } from '../api-call.js'
 import { executorEnum, priorityField, routeSpec } from './conductor-lead.js'
 
@@ -20,7 +21,7 @@ function logLine(message: string | null | undefined, max = 400): string {
  * Register Cortex Conductor task management tools.
  * All tools use the /api/conductor endpoints (orchestration-aware).
  */
-export function registerTaskTools(server: McpServer, env: Env) {
+export function registerTaskTools(server: McpServer, env: Env, canSearch = false) {
   // task.create — create a new task and optionally assign to another agent
   server.tool(
     'cortex_task_create',
@@ -33,7 +34,7 @@ export function registerTaskTools(server: McpServer, env: Env) {
       requiredCapabilities: z.array(z.string()).optional().describe('Capabilities required to complete this task'),
       dependsOn: z.array(z.string()).optional().describe('Task IDs that must complete before this task can start'),
       notifyOnComplete: z.array(z.string()).optional().describe('Agent IDs to notify when this task completes'),
-      context: z.record(z.string(), z.unknown()).optional().describe('Arbitrary context object to pass to the assigned agent'),
+      context: z.record(z.string(), z.unknown()).optional().describe('Worker context. contextPolicy: "required" requires review and makes Conductor check the patch against files or verified search candidates.'),
       parentTaskId: z.string().optional().describe('Parent task ID if this is a sub-task'),
       executor: executorEnum.optional().describe('Executor to run the task with'),
       model: z.string().optional().describe('Model for the executor'),
@@ -46,6 +47,9 @@ export function registerTaskTools(server: McpServer, env: Env) {
     },
     async ({ title, description, assignTo, priority, requiredCapabilities, dependsOn, notifyOnComplete, context, parentTaskId, executor, model, effort, fallback, files, branch, reviewRequired, projectId }) => {
       try {
+        // No engine dependency: a custom worker also gets the hints in its usual task context.
+        const candidates = canSearch && projectId && !files?.length && context?.contextPolicy !== 'off'
+          ? await taskLocations(env, projectId, title, description) : []
         const response = await apiCall(env, '/api/conductor', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -57,7 +61,7 @@ export function registerTaskTools(server: McpServer, env: Env) {
             requiredCapabilities,
             dependsOn,
             notifyOnComplete,
-            metadata: context,
+            metadata: candidates.length ? { ...context, cortexLocations: { projectId, candidates } } : context,
             parentTaskId,
             ...(executor !== undefined && { executor }),
             ...(model !== undefined && { model }),
@@ -133,7 +137,7 @@ export function registerTaskTools(server: McpServer, env: Env) {
           }
         }
 
-        const data = (await response.json()) as { task?: { id: string; title: string; status: string; priority?: number; description?: string } | null }
+        const data = (await response.json()) as { task?: { id: string; title: string; status: string; priority?: number; description?: string; project_id?: string; files?: string; context?: string } | null }
 
         if (!data.task) {
           const displayAgentId = effectiveAgentId || 'unknown'
@@ -149,6 +153,22 @@ export function registerTaskTools(server: McpServer, env: Env) {
         ]
         if (task.priority) lines.push(`- **Priority:** ${task.priority}`)
         if (task.description) lines.push(`- **Description:** ${task.description}`)
+        // A pull agent may have no local worker at all. Do not print arbitrary metadata.
+        const parse = (s?: string) => {
+          try { return JSON.parse(s ?? 'null') as unknown } catch { return null }
+        }
+        const files = parse(task.files)
+        const meta = parse(task.context) as { contextPolicy?: string; cortexLocations?: { projectId?: string; candidates?: Location[] } } | null
+        if (meta?.contextPolicy === 'required') lines.push('Independent review required. Include changed files and test evidence.')
+        if (Array.isArray(files) && files.length) {
+          lines.push('Assigned files:', ...files.filter((f): f is string => typeof f === 'string').slice(0, 10).map(f => f.slice(0, 240)))
+        } else if (canSearch && task.project_id && meta?.contextPolicy !== 'off') {
+          const cached = meta?.cortexLocations
+          const hints = cached?.projectId === task.project_id && Array.isArray(cached.candidates)
+            ? cached.candidates.slice(0, 10).filter(r => typeof r?.path === 'string' && r.path.length <= 240 && (r.line == null || Number.isSafeInteger(r.line)))
+            : await taskLocations(env, task.project_id, task.title, task.description)
+          if (hints.length) lines.push('Cortex candidates (verify against your checkout):', locationText(hints))
+        }
 
         return { content: [{ type: 'text' as const, text: lines.join('\n') }] }
       } catch (error) {

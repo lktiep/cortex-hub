@@ -126,3 +126,5 @@ Full architecture design at [`docs/architecture/conductor-design.md`](architectu
 **Wait on the 🔄 and 📋 rows if:**
 - You depend on claude, codex or gemini quota handling, or on Windows workers
 - You need per-task cost tracking, autostart on boot or semantic capability matching
+
+See [automatic task context and patch review](conductor/automatic-context.md) for search budgets, worker settings and review behavior.

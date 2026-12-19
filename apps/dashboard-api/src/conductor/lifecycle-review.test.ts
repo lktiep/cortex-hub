@@ -477,3 +477,11 @@ describe('review of a gate', () => {
     expect(notifications()).toEqual([])
   })
 })
+
+it('holds a required task for review even when a custom worker claims completion', () => {
+  running('scope', 'w1', { context: JSON.stringify({ contextPolicy: 'required' }), review_required: 0 })
+  expect(completeTask('scope', 'w1', 'completed', { summary: 'all checks passed' }).ok).toBe(true)
+  expect(row('scope').status).toBe('review')
+  expect(reviewTask('scope', { verdict: 'approve' }, 'mcp').ok).toBe(true)
+  expect(row('scope').status).toBe('completed')
+})

@@ -440,7 +440,8 @@ export function completeTask(
     // a task already in review holds no worker; its assignee may be running something else
     const worker = isActive(task.status) ? task.assigned_to_agent : null
 
-    if (status === 'review' || task.review_required === 1) {
+    // A custom worker can skip local checks. The hub still requires an independent verdict.
+    if (status === 'review' || task.review_required === 1 || taskContext(task).contextPolicy === 'required') {
       db.prepare("UPDATE conductor_tasks SET status = 'review', result = ?, lease_expires_at = NULL WHERE id = ?")
         .run(JSON.stringify(result), taskId)
       dropHandoff(task)

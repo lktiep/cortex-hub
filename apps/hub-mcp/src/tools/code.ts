@@ -1,3 +1,4 @@
+import { locations, locationText } from './task-locations.js'
 import { z } from 'zod'
 
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
@@ -163,13 +164,13 @@ export function registerCodeTools(server: McpServer, env: Env) {
   }
 
   /** The semantic arm: one repo's collection, or with no project every repo of the organization. */
-  async function searchCode(params: Record<string, unknown>): Promise<CodeMatch[]> {
+  async function searchCode(params: Record<string, unknown>, timeoutMs = 15000): Promise<CodeMatch[]> {
     try {
       const codeRes = await apiCall(env, '/api/intel/code-search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(params),
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.timeout(timeoutMs),
       })
       if (!codeRes.ok) return []
       const codeData = (await codeRes.json()) as { data?: { results?: CodeMatch[] } }
@@ -200,9 +201,10 @@ export function registerCodeTools(server: McpServer, env: Env) {
       org: z.string().optional().describe(ORG_DESC),
       branch: z.string().optional().describe('Git branch to search'),
       limit: z.number().optional(),
+      compact: z.boolean().optional().describe('For one repository, return ranked paths and starting lines without snippets or graph expansion.'),
       here: z.string().optional().describe('Filled in by the client. Leave it out.'),
     },
-    async ({ query, repo, projectId, org, branch, limit, here }) => {
+    async ({ query, repo, projectId, org, branch, limit, here, compact }) => {
       try {
         // No repo means the repo the agent is in, when its client says which: half of all
         // searches named none, and the organization-wide answer they got was graph flows only —
@@ -215,6 +217,12 @@ export function registerCodeTools(server: McpServer, env: Env) {
 
         if (named ?? current) {
           const project = (named ?? current)!
+          if (compact) {
+            const hits = await searchCode({ query, projectId: project, orgId: org, branch, limit: Math.min(10, Math.max(1, limit ?? 10)) }, 2000)
+            const candidates = locations(hits)
+            const text = locationText(candidates)
+            return { content: [{ type: 'text' as const, text: text || 'No results.' }], structuredContent: { candidates } }
+          }
           // The other repos of the organization are asked alongside, not after, each on its own
           // default branch: the branch named here is this repo's, and another repo rarely has it.
           const others = current

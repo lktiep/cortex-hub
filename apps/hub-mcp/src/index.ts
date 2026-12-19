@@ -150,12 +150,14 @@ function createMcpServer(env: Env, permissions?: string[]) {
         enabled: false,
         enable: () => {},
         disable: () => {},
+        // Decorators on filtered tools must remain inert for restricted keys.
+        update: () => {},
       }
     }
     return originalTool(name, description, schema, handler)
   }
 
-  registerAllTools(server, env)
+  registerAllTools(server, env, !allowedTools || allowedTools.has('cortex_code_search'))
   return server
 }
 
@@ -376,7 +378,9 @@ app.all('/mcp', async (c) => {
       }
 
       // cortex_file_notes answers JSON its callers parse, so nothing is appended to it.
-      if (toolName !== 'unknown' && toolName !== 'cortex_health' && toolName !== 'cortex_file_notes' && agentId !== 'unknown') {
+      // Compact callers consume structuredContent only. Do not mark unread notices delivered.
+      const compactSearch = toolName === 'cortex_code_search' && argsObj?.compact === true
+      if (!compactSearch && toolName !== 'unknown' && toolName !== 'cortex_health' && toolName !== 'cortex_file_notes' && agentId !== 'unknown') {
         try {
           // Parse first: the hints endpoint marks conductor notices delivered, so it must only be
           // asked when this body can carry them.

@@ -1,4 +1,5 @@
 import { existsSync, realpathSync, rmSync } from 'node:fs';
+import { cortexLookup } from './auto-context.js';
 import os from 'node:os';
 import path, { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -462,6 +463,7 @@ export async function startForeground(args: CliArgs, opts: StartOptions = {}): P
 
   let client: HubClient;
   const worker = new Worker({
+    lookupFor: (projectId) => cortexLookup(hub, projectId),
     agentId,
     hostname,
     repo,

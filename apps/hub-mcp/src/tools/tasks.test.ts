@@ -11,7 +11,7 @@ const realFetch = globalThis.fetch
 const shapes: Record<string, Record<string, z.ZodTypeAny>> = {}
 let calls: Array<{ url: string; method?: string; body: unknown }>
 
-function tool(name: string, payload: unknown): Handler {
+function tool(name: string, payload: unknown, canSearch = false): Handler {
   calls = []
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     calls.push({ url: String(input), method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : null })
@@ -19,7 +19,7 @@ function tool(name: string, payload: unknown): Handler {
   }) as unknown as typeof fetch
   const tools: Record<string, Handler> = {}
   const server = { tool: (n: string, _d: string, s: Record<string, z.ZodTypeAny>, h: Handler) => { tools[n] = h; shapes[n] = s } }
-  registerTaskTools(server as unknown as McpServer, { DASHBOARD_API_URL: 'http://api', API_KEY_OWNER: 'lead-key' } as Env)
+  registerTaskTools(server as unknown as McpServer, { DASHBOARD_API_URL: 'http://api', API_KEY_OWNER: 'lead-key' } as Env, canSearch)
   const handler = tools[name]
   if (!handler) throw new Error(`${name} was not registered`)
   return handler
@@ -102,5 +102,26 @@ describe('cortex_task_status', () => {
     expect(log[1]).toBe('- **2026-10-18T09:01:00Z** [progress] (+2 lines) → Edit: a.ts | → Bash: pnpm test | ✗ exit 1')
     expect(log[2]).toBe(`- **2026-10-18T09:02:00Z** [progress] ${'x'.repeat(399)}…`)
     expect(log).toHaveLength(3)
+  })
+})
+
+describe('shared task context', () => {
+  it('does not search with a task-only key', async () => {
+    await tool('cortex_task_create', { task: { id: 't' } })({ title: 'login', projectId: 'p' })
+    expect(calls.map(c => c.url)).toEqual(['http://api/api/conductor'])
+  })
+
+  it('passes ranked locations through creation and pickup, without source, secrets or a second lookup', async () => {
+    const hit = { filePath: 'src/a.ts', startLine: 6, content: 'secret code' }
+    const create = tool('cortex_task_create', { task: { id: 't' }, data: { results: [hit, hit, { filePath: '../unsafe' }] } }, true)
+    await create({ title: 'login', projectId: 'p', context: { mode: 'custom' } })
+    expect(calls[0]?.body).toMatchObject({ projectId: 'p', query: 'login' })
+    const { metadata } = calls[1]?.body as { metadata: unknown }
+    expect(metadata).toEqual({ mode: 'custom', cortexLocations: { projectId: 'p', candidates: [{ path: 'src/a.ts', line: 6 }] } })
+    const pickup = tool('cortex_task_pickup', { task: { id: 't', title: 'login', project_id: 'p', context: JSON.stringify(metadata) } }, true)
+    const result = await pickup({})
+    expect(calls).toHaveLength(1)
+    expect(result.content[0]?.text).toContain('src/a.ts:6')
+    expect(result.content[0]?.text).not.toMatch(/secret|custom/)
   })
 })

@@ -13,7 +13,7 @@ import { registerTaskTools } from './tasks.js'
 import { registerConductorLeadTools } from './conductor-lead.js'
 
 /** Register every hub tool. A new tool also needs its entry in MCP_TOOL_PERMISSIONS. */
-export function registerAllTools(server: McpServer, env: Env): void {
+export function registerAllTools(server: McpServer, env: Env, canSearch = false): void {
   registerHealthTools(server, env)
   registerMemoryTools(server, env)
   registerKnowledgeTools(server, env)
@@ -23,6 +23,6 @@ export function registerAllTools(server: McpServer, env: Env): void {
   registerSessionTools(server, env)
   registerChangeTools(server, env)
   registerAnalyticsTools(server, env)
-  registerTaskTools(server, env)
+  registerTaskTools(server, env, canSearch)
   registerConductorLeadTools(server, env)
 }

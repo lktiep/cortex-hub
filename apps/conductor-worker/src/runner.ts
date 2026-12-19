@@ -5,6 +5,7 @@ import type {
   TaskQuotaExhaustedMsg,
   TaskResult,
 } from '@cortex/shared-types';
+import { auditPatch, prepareBrief, type Brief, type Lookup } from './auto-context.js';
 import os from 'node:os';
 import { createActivity, pathStripper } from './activity.js';
 import type { Classification, EngineAdapter, ProgressItem, RunOutput } from './engines/types.js';
@@ -24,7 +25,7 @@ import type { Logger } from './logger.js';
 import { worktreePath } from './paths.js';
 import type { WorkerPaths } from './paths.js';
 import { lastLines, runShell } from './process.js';
-import { buildPrompt } from './prompt.js';
+import { buildPrompt, PROMPT_LIMIT } from './prompt.js';
 import { openTranscript } from './transcript.js';
 
 /**
@@ -32,6 +33,7 @@ import { openTranscript } from './transcript.js';
  * records the returned message as unconfirmed, then sends it.
  */
 export interface RunnerDeps {
+  lookup?: Lookup;
   repo: string;
   remote: string;
   paths: WorkerPaths;
@@ -50,7 +52,7 @@ export interface RunnerDeps {
 export type AbortReason = 'revoked' | 'stopping';
 
 export type RunOutcome =
-  | { kind: 'completed' | 'failed'; msg: TaskCompleteMsg }
+  | { kind: 'completed' | 'review' | 'failed'; msg: TaskCompleteMsg }
   | { kind: 'quota'; msg: TaskQuotaExhaustedMsg }
   | { kind: 'declined'; reason: string }
   | { kind: 'aborted'; reason: AbortReason };
@@ -166,6 +168,9 @@ export async function runTask(
   /** The task's final commit exists: a stop no longer hides the outcome, only a revoke does. */
   let committed = false;
   let engineSummary = '';
+  const strict = deps.env.CORTEX_CONTEXT === 'required' || task.context['contextPolicy'] === 'required';
+  let brief: Brief | undefined;
+  let needsReview = false;
 
   const log = (level: 'info' | 'warn' | 'error', m: string): void => logger[level](`task ${task.id}: ${m}`);
   let stripRoot = '';
@@ -191,7 +196,7 @@ export async function runTask(
     kind: 'aborted',
     reason: signal.reason === 'revoked' ? 'revoked' : 'stopping',
   });
-  const complete = (status: 'completed' | 'failed', result: TaskResult): RunOutcome => ({
+  const complete = (status: 'completed' | 'review' | 'failed', result: TaskResult): RunOutcome => ({
     kind: status,
     msg: { type: 'task.complete', taskId: task.id, status, result, attempt: task.attempt },
   });
@@ -267,13 +272,22 @@ export async function runTask(
     return outcome;
   };
 
-  const runEngine = async (worktree: string, testCommand: string | null): Promise<RunOutput> => {
-    const prompt = buildPrompt(task, {
+  const enginePrompt = (testCommand: string | null): string => {
+    let prompt = buildPrompt(task, {
       resumed: opts.resumed,
       testCommand,
       measure: (p) => adapter.promptLength?.(p) ?? p.length,
       noCommands: adapter.refusesCommands?.() === true,
     });
+    if (brief?.text) {
+      const enriched = [prompt, brief.text].join('\n\n');
+      if ((adapter.promptLength?.(enriched) ?? enriched.length) <= PROMPT_LIMIT) prompt = enriched;
+      else brief = undefined;
+    }
+    return prompt;
+  };
+
+  const runEngine = async (worktree: string, prompt: string): Promise<RunOutput> => {
     const reader = adapter.progress();
     const model = task.route.model ?? adapter.defaultModel();
     activity.phase(`engine: ${adapter.executor}${model === null ? '' : ` (${model})`}`);
@@ -336,7 +350,20 @@ export async function runTask(
 
     // 3. engine
     const testCommand = nonEmpty(task.testCommand) ?? project.test;
-    const run = await runEngine(worktree, testCommand);
+    if (strict || (deps.lookup && deps.env.CORTEX_CONTEXT !== 'off' && task.context['contextPolicy'] !== 'off')) {
+      brief = await prepareBrief(task, worktree, deps.lookup, signal);
+      if (signal.aborted) return aborted();
+      activity.phase(`Cortex: ${brief.source}, ${brief.paths.length} paths`);
+      if (strict && !brief.paths.length) {
+        keepWorktree = reused;
+        return complete('review', { summary: 'Cortex: no verified candidates. Supply exact task files or check the project index.' });
+      }
+    }
+    const prompt = enginePrompt(testCommand);
+    if (strict && (!brief || !brief.paths.every(path => prompt.includes(path)))) {
+      return complete('review', { summary: 'Cortex: scope does not fit the engine prompt.' });
+    }
+    const run = await runEngine(worktree, prompt);
     engineSummary = adapter.summary(run.stdout);
     log('info', `engine exited with ${String(run.exitCode)}${run.timedOut ? ' (timed out)' : ''}`);
     activity.phase(run.timedOut ? 'engine timed out' : `engine exited (${String(run.exitCode)})`);
@@ -380,7 +407,7 @@ export async function runTask(
       // a run cut short has not found there was nothing to do, even where that is allowed
       if (early !== null) return fail([`engine made no changes: ${early}`], withTests);
       if (task.context['allowEmpty'] !== true) return fail(['engine made no changes'], withTests);
-      return complete('completed', { summary: engineSummary, ...withTests });
+      return complete(strict ? 'review' : 'completed', { summary: engineSummary, ...withTests });
     };
     if (!changes.dirty && !changes.ahead) return noChanges();
 
@@ -400,6 +427,13 @@ export async function runTask(
     commit ??= changes.ahead ? await headCommit(worktree) : null;
     if (commit === null) return noChanges();
     committed = true;
+
+    if (brief?.paths.length) {
+      const audit = await auditPatch(worktree, `origin/${task.baseBranch}`, commit, brief, strict);
+      needsReview = audit.review;
+      activity.phase(audit.note);
+      engineSummary = [audit.note, engineSummary].join('\n');
+    }
 
     // 7. push and pull request; a pre-push hook may run the whole verify again
     activity.phase(`push ${task.branch}`);
@@ -445,7 +479,7 @@ export async function runTask(
       commit,
       ...withTests,
     };
-    if (testError === null) return complete('completed', result);
+    if (testError === null) return complete(needsReview ? 'review' : 'completed', result);
     return complete('failed', { ...result, summary: summary === '' ? testError : summary, error: testError });
   };
 
