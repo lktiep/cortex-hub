@@ -161,10 +161,10 @@ describe.skipIf(
 
   const { step, waitFor } = createSteps(tail);
 
-  async function api<T>(method: 'GET' | 'POST' | 'DELETE', route: string, body?: unknown): Promise<T> {
+  async function api<T>(method: 'GET' | 'POST' | 'DELETE', route: string, body?: unknown, owner?: string): Promise<T> {
     const init: RequestInit = { method, signal: AbortSignal.timeout(10_000) };
     if (body !== undefined) {
-      init.headers = { 'content-type': 'application/json' };
+      init.headers = { 'content-type': 'application/json', ...(owner ? { 'X-API-Key-Owner': owner } : {}) };
       init.body = JSON.stringify(body);
     }
     const res = await fetch(`${API_URL}/api${route}`, init);
@@ -250,7 +250,7 @@ describe.skipIf(
         { key: 'G', title: `conductor e2e ${RUN}`, kind: 'group' },
         {
           key: 'A', title: TITLES.A, ...common, reviewRequired: false, files: ['README.md'],
-          context: { contextPolicy: 'required', testCommand: 'grep -q "edited by the fake agy" README.md' },
+          context: { contextPolicy: 'required', adaptiveContext: true, independentReviewers: ['claude', 'codex'], testCommand: 'grep -q "edited by the fake agy" README.md' },
         },
         {
           key: 'B',
@@ -334,7 +334,11 @@ describe.skipIf(
   }, 60_000);
 
   step('1. registers, and the hub matches its repo to the project', async () => {
-    const view = await waitFor('the hub to list the worker', ourWorker, 20_000, POLL_MS);
+    // The socket appears in the registry before the registration handshake fills projectId.
+    const view = await waitFor('the worker registration to include its project', async () => {
+      const agent = await ourWorker();
+      return agent?.projectId == null ? undefined : agent;
+    }, 20_000, POLL_MS);
     expect(view.projectId).toBe(projectId);
     expect(view.hostname).toBe(os.hostname());
     const agy = view.engines.find((e) => e.executor === 'agy');
@@ -367,10 +371,13 @@ describe.skipIf(
   }, 75_000); // waits: 60 s
 
   step('3. approving A completes it and dispatches B', async () => {
-    const { task } = await api<{ task: TaskRow }>('POST', `/conductor/${idOf('A')}/review`, {
-      verdict: 'approve',
-      by: 'hub.e2e.test.ts',
-    });
+    const state = await treeUntil('A ready for votes', x => x.A.status === 'review', 5_000);
+    const reviewedCommit = originGit(['rev-parse', state.A.branch ?? '']);
+    const vote = (owner: string) => api<{ task: TaskRow }>('POST', `/conductor/${idOf('A')}/review`, {
+      verdict: 'approve', reviewedCommit,
+    }, owner);
+    expect((await vote('claude')).task.status).toBe('review');
+    const { task } = await vote('codex');
     expect(task.status).toBe('completed');
     const t = await treeUntil('B to be dispatched', (x) => x.B.assigned_at !== null, 20_000);
     expect(t.A.status).toBe('completed');

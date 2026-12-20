@@ -453,7 +453,7 @@ export function completeTask(
   taskId: string, agentId: string | null, status: 'completed' | 'review' | 'failed', result: TaskResult, attempt?: number,
 ): Outcome {
   // failAttempt sends its own revoke ('failed'), so a lead's failure is revoked once
-  if (status === 'failed') return failAttempt(taskId, agentId, result.error ?? result.summary, attempt)
+  if (status === 'failed') return failAttempt(taskId, agentId, result.error ?? result.summary, attempt, result.retryContext)
   if (agentId === null) revokeBefore(taskId, 'completed', attempt)
   const outcome = settle((): Settled => {
     const allowed = agentId === null ? (t: TaskRow) => isActive(t.status) || t.status === 'review' : heldBy(agentId)
@@ -475,9 +475,14 @@ export function completeTask(
       dropHandoff(task)
       logTask(taskId, by, 'review', result.summary.slice(0, LOG_MESSAGE_MAX))
       const updated = current(taskId)
+      const proof = result.contextEvidence
+      const packet = proof && taskContext(task).adaptiveContext === true && hasContextReceipt(updated)
+        ? ' Review the tested commit ' + proof.commit + ' (attempt ' + task.attempt + '). Changed paths: ' +
+          proof.paths.slice(0, 8).join(', ').slice(0, 900) + '. Verify the diff independently.'
+        : ''
       notifyLead(updated, 'review_ready', formatNotification('review_ready', updated, {
         prUrl: result.prUrl ?? null, branch: result.branch ?? updated.branch ?? null, testOutput: result.testOutput ?? null,
-      }))
+      }) + packet)
       return { outcome: { ok: true, task: updated }, worker }
     }
 
@@ -533,12 +538,22 @@ function countFailure(task: TaskRow, error: string, now: number = Date.now()): S
  * Counts a failed attempt (`countFailure`). `agentId` null (REST, MCP) skips
  * the owner check and revokes the task from its worker first. `attempt`: see `load`.
  */
-export function failAttempt(taskId: string, agentId: string | null, error: string, attempt?: number): Outcome {
+export function failAttempt(taskId: string, agentId: string | null, error: string, attempt?: number, retry?: TaskResult['retryContext']): Outcome {
   if (agentId === null) revokeBefore(taskId, 'failed', attempt)
   return settle((): Settled => {
     const loaded = load(taskId, agentId, 'fail', agentId === null ? (t) => isActive(t.status) : heldBy(agentId), attempt)
     if (!loaded.ok) return refused(loaded)
-    return countFailure(loaded.task, error)
+    const outcome = countFailure(loaded.task, error)
+    if (agentId && retry && taskContext(loaded.task).adaptiveContext === true &&
+        retry.attempt === loaded.task.attempt && Array.isArray(retry.paths) && Array.isArray(retry.tests) &&
+        typeof retry.key === 'string' && /^[a-f0-9]{64}$/.test(retry.key) &&
+        typeof retry.head === 'string' && /^[a-f0-9]{40,64}$/.test(retry.head)) {
+      const paths = retry.paths.filter(p => typeof p === 'string' && p.length <= 240).slice(0, 10)
+      const tests = retry.tests.filter(p => typeof p === 'string' && /^[\w./-]{1,160}\.(test|spec)\.[cm]?[jt]sx?$/.test(p)).slice(0, 3)
+      saveContext(current(taskId), { lastFailure: { key: retry.key, head: retry.head, paths, tests,
+        attempt: retry.attempt, kind: retry.kind === 'tests' ? 'tests' : 'worker' } })
+    }
+    return outcome
   })
 }
 
@@ -753,12 +768,36 @@ export function reviewTask(taskId: string, req: ReviewRequest, via: 'mcp' | 'das
         if (!hasContextReceipt(task)) {
           return refused({ ok: false, status: 409, error: 'Missing worker scope and test evidence for this attempt. Rework or review manually in the dashboard.' })
         }
+        const pair = taskContext(task).independentReviewers
+        if (pair !== undefined) {
+          if (!Array.isArray(pair) || pair.length !== 2 || new Set(pair).size !== 2 ||
+              pair.some(name => typeof name !== 'string' || !name.trim() || name === task.assigned_to_agent)) {
+            return refused({ ok: false, status: 409, error: 'Two distinct non-worker reviewers are required' })
+          }
+          if (!pair.includes(by)) return refused({ ok: false, status: 403, error: 'Not a designated reviewer' })
+          const reviewed = parseJson<TaskResult | null>(task.result, null)
+          if (!reviewed || reviewed.commit !== req.reviewedCommit) {
+            return refused({ ok: false, status: 409, error: 'Supply the current tested commit as reviewedCommit' })
+          }
+          const receipt = contextReceipt(task, reviewed)
+          const voted = db.prepare("SELECT 1 FROM conductor_task_logs WHERE task_id = ? AND agent_id = ? AND action = 'context_vote' AND message = ?")
+          if (!voted.get(task.id, by, receipt)) logTask(task.id, by, 'context_vote', receipt ?? '')
+          if (!pair.every(name => voted.get(task.id, name, receipt))) {
+            return { outcome: { ok: true, task }, worker: null }
+          }
+        }
       }
       if (task.kind === 'gate' && !allCompleted(stringList(task.depends_on))) {
         return refused({ ok: false, status: 409, error: 'dependencies not complete' })
       }
       db.prepare("UPDATE conductor_tasks SET status = 'completed', completed_at = ?, completed_by = ? WHERE id = ?")
         .run(isoSeconds(now), by, taskId)
+      if (taskContext(task).lastFailure && hasContextReceipt(task)) {
+        const fixed = parseJson<TaskResult | null>(task.result, null)
+        logTask(taskId, by, 'context_resolved', JSON.stringify({
+          attempt: task.attempt, commit: fixed?.commit, paths: fixed?.contextEvidence?.paths,
+        }))
+      }
       logTask(taskId, by, 'approved', req.feedback?.slice(0, LOG_MESSAGE_MAX))
       const updated = current(taskId)
       const sends: Send[] = []

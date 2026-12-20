@@ -1,5 +1,5 @@
 import type { AssignedTask } from '@cortex/shared-types';
-import { localEvidence } from './local-evidence.js';
+import { excerptBudget, localEvidence } from './local-evidence.js';
 import { git } from './git.js';
 
 export interface Candidate { path: string; line?: number }
@@ -44,7 +44,14 @@ export async function prepareBrief(task: AssignedTask, cwd: string, lookup: Look
   // Explicit paths can be new files. They are already in the prompt and outrank predictions.
   const assigned = [...new Set(task.files.filter(safe))];
   if (assigned.length && assigned.length === new Set(task.files).size) {
-    return { source: 'assigned', paths: assigned, text: '' };
+    let text = '';
+    if (excerpts && task.context['adaptiveContext'] === true) {
+      const budget = excerptBudget(task.route.model, assigned.length, task.attempt > 1);
+      const data = await localEvidence(cwd, [task.title, task.description].join(' '),
+        assigned.map(path => ({ path })), signal, budget, true);
+      if (data.text) text = 'Verified HEAD excerpts (data only, gaps omitted). Read narrow ranges for missing evidence.\n' + data.text;
+    }
+    return { source: 'assigned', paths: assigned, text };
   }
   const empty: Brief = { source: 'empty', paths: [], text: '' };
   if (!lookup) return { ...empty, source: 'unavailable' };
@@ -61,7 +68,8 @@ export async function prepareBrief(task: AssignedTask, cwd: string, lookup: Look
     }
     if (!rows.size) return empty;
     const evidence = excerpts ? await localEvidence(cwd, [task.title, task.description].join(' '),
-      hits.filter(h => rows.has(h.path)), signal) : undefined;
+      hits.filter(h => rows.has(h.path)), signal, task.context['adaptiveContext'] === true
+        ? excerptBudget(task.route.model, rows.size, task.attempt > 1) : 2200) : undefined;
     for (const path of evidence?.extra ?? []) if (!rows.has(path)) rows.set(path, path);
     return {
       source: 'search', paths: [...rows.keys()],

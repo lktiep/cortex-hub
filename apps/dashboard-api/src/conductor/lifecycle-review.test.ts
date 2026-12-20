@@ -509,6 +509,29 @@ describe('required context evidence', () => {
       expect(row('t').status).toBe('review')
     })
 
+  it('requires two distinct votes on the same verified attempt', () => {
+    testDb.prepare('UPDATE conductor_tasks SET context = ? WHERE id = ?')
+      .run(JSON.stringify({ contextPolicy: 'required', independentReviewers: ['claude', 'codex'] }), 't')
+    completeTask('t', 'w1', 'completed', result, 1)
+    const vote = (by: string, reviewedCommit = commit) => reviewTask('t', { verdict: 'approve', by, reviewedCommit }, 'mcp')
+    expect(vote('claude', 'b'.repeat(40))).toMatchObject({ status: 409 })
+    expect(vote('other')).toMatchObject({ status: 403 })
+    expect(vote('claude').ok).toBe(true)
+    expect(vote('claude').ok).toBe(true)
+    expect(row('t').status).toBe('review')
+    expect(vote('codex').ok).toBe(true)
+    expect(row('t').status).toBe('completed')
+  })
+
+  it('keeps only bounded failure metadata on the next assignment', () => {
+    testDb.prepare('UPDATE conductor_tasks SET context = ? WHERE id = ?')
+      .run(JSON.stringify({ adaptiveContext: true }), 't')
+    completeTask('t', 'w1', 'failed', { summary: 'fail', error: 'tests failed', retryContext: {
+      key: 'a'.repeat(64), head: commit, paths: ['main.ts'], tests: ['unit.test.ts', 'secret text'], attempt: 1, kind: 'tests',
+    } }, 1)
+    expect(JSON.parse(row('t').context!).lastFailure.tests).toEqual(['unit.test.ts'])
+  })
+
   it('rejects a receipt supplied only by REST', () => {
     completeTask('t', null, 'completed', result)
     expect(reviewTask('t', { verdict: 'approve' }, 'mcp')).toMatchObject({ status: 409 })

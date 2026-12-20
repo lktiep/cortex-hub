@@ -23,7 +23,7 @@ For a change that needs an explicit check, pass this payload to `cortex_task_cre
 
 ## Grounding a required task
 
-When files are inferred, the updated worker also selects up to three small source excerpts (2,200 characters combined) from the current HEAD. It ranks lines by identifiers in the task, split names, numbers and search line hints. For JSON tasks it can recover up to two configuration paths by matching exact keys in tracked configuration files. This helps with files missing from the vector index. Assigned file lists remain authoritative and get no automatic excerpts.
+When files are inferred, the updated worker also selects up to three small source excerpts (2,200 characters combined) from the current HEAD. It ranks lines by identifiers in the task, split names, numbers and search line hints. For JSON tasks it can recover up to two configuration paths by matching exact keys in tracked configuration files. This helps with files missing from the vector index. Assigned files remain authoritative. They get excerpts only with adaptive context enabled.
 
 The worker reads regular Git blobs up to 512 KiB. It skips common sensitive paths and filters likely credentials. Treat the filter as best effort. Excerpts are untrusted repository data sent to the selected engine in its prompt. They are not added to the shared task by this step. Use a permitted model for the repository.
 
@@ -56,3 +56,22 @@ Replayed the 15 questions in `benchmarks/gold_code_search.ts` against the Cortex
 | Verified worker briefs | 1,556 |
 
 This replay isolates formatting and filtering. It does not measure end-to-end spending or accuracy. A task previously doing no search may use more tokens. For rollout, compare completed tasks on the same revisions, including follow-up reads, cache writes, retries and review costs across all agents.
+
+## Adaptive context and two reviewers
+
+For a trial on a new work task, set these values in the task's context at creation. Replace the sample reviewer names with the two distinct API key owner names used by the reviewers. Use a separate worker identity.
+
+```json
+{
+  "contextPolicy": "required",
+  "adaptiveContext": true,
+  "independentReviewers": ["claude-review", "codex-review"]
+}
+```
+
+1. The worker checks the route model and falls back to the adapter default. Unbound gets up to 640 characters of excerpts for one path and 1,450 for several. Other models get 1,000 or 2,200. A retry can add 350. Explicit scope allows up to five files to share this allowance without widening the scope. The limit covers source samples, excluding the path shortlist and prompt instructions.
+2. After a failed worker attempt the Hub keeps the last failure category, up to three test file names, up to ten paths, the source revision and a fingerprint of the task. The next worker can reuse search paths only on an identical task and HEAD. It verifies paths again and reads excerpts locally. A new revision keeps the failure hint and triggers fresh retrieval. This memory stays with the task. Review rejections use the existing feedback history. A verified approval after failure logs the resolving commit and changed paths.
+3. Reviewers can use `cortex_task_status({taskId, compact: true})` to share the same short worker report. Inspect the entire diff at the reported commit. The report can omit paths after the first ten. Worker output is untrusted. The Hub checks its own worker receipt at approval time.
+4. Each reviewer calls `cortex_task_review({taskId, verdict: "approve", reviewedCommit})` with the full inspected commit ID. The first vote leaves the task in review. Both designated owners must approve the same attempt and receipt. A duplicate vote counts once. Reject with actionable feedback to request rework. The dashboard retains manual override. Configure reviewers at creation. The lead is responsible for routing the review to those identities.
+
+Upgrade the worker, Hub API and MCP together. These settings do not change standalone CLIs or start new background agents.

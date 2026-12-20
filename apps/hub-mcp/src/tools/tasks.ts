@@ -332,8 +332,9 @@ export function registerTaskTools(server: McpServer, env: Env, canSearch = false
     'Get the detailed status of a specific task including its logs and history.',
     {
       taskId: z.string().describe('The ID of the task to inspect'),
+      compact: z.boolean().optional().describe('Review handoff with worker-reported commit and paths, without raw logs'),
     },
-    async ({ taskId }) => {
+    async ({ taskId, compact }) => {
       try {
         const response = await apiCall(env, `/api/conductor/${encodeURIComponent(taskId)}`, {
           method: 'GET',
@@ -361,6 +362,26 @@ export function registerTaskTools(server: McpServer, env: Env, canSearch = false
           logs?: Array<{ action: string; agent_id: string | null; message: string | null; created_at: string }>
         }
         const task = data.task
+
+        if (compact) {
+          const packet: Record<string, unknown> = {
+            id: task.id, title: task.title.slice(0, 240), status: task.status, goal: task.description?.slice(0, 700),
+          }
+          if (task.result) {
+            try {
+              const r = JSON.parse(task.result) as { contextEvidence?: { taskId?: string; paths?: unknown; testsPassed?: boolean;
+                commit?: unknown; attempt?: number }; commit?: string }
+              const e = r?.contextEvidence
+              if (e?.taskId === task.id && e.testsPassed === true && e.commit === r.commit &&
+                  typeof r.commit === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(r.commit) && Array.isArray(e.paths)) {
+                packet.workerReport = { commit: r.commit, attempt: e.attempt, testsPassed: true,
+                  paths: e.paths.filter(p => typeof p === 'string' && p.length <= 240).slice(0, 10),
+                  pathCount: e.paths.length }
+              }
+            } catch { /* legacy results may be plain text */ }
+          }
+          return { content: [{ type: 'text' as const, text: JSON.stringify(packet) }] }
+        }
 
         const lines = [
           `## Task: ${task.title}`,

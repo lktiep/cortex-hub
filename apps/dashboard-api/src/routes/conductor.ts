@@ -815,6 +815,9 @@ conductorRouter.put('/:id', async (c) => {
     if (taskContext(existing).contextPolicy === 'required' && context && 'contextPolicy' in context && context.contextPolicy !== 'required') {
       return c.json({ error: 'required context cannot be downgraded' }, 409)
     }
+    if (context && typeof context === 'object' && ('lastFailure' in context || 'independentReviewers' in context)) {
+      return c.json({ error: 'retry memory and reviewer policy cannot be edited' }, 409)
+    }
 
     // Block agents from completing/progressing a task that awaits user strategy approval
     if (existing.status === 'strategy_review' && status && status !== 'strategy_review') {
@@ -918,6 +921,7 @@ conductorRouter.post('/:id/review', async (c) => {
     const header = headerOwner(c)
     const req: ReviewRequest = { verdict }
     if (feedback !== undefined) req.feedback = feedback
+    if (typeof body.reviewedCommit === 'string') req.reviewedCommit = body.reviewedCommit
     const target = getTask(id)
     const reviewer = target && taskContext(target).contextPolicy === 'required' ? header ?? by : by ?? header
     if (reviewer !== undefined) req.by = reviewer

@@ -18,6 +18,7 @@ export interface ContextEvidence {
 }
 
 export interface TaskResult {
+  retryContext?: { key: string; head: string; paths: string[]; attempt: number; kind: 'tests' | 'worker'; tests: string[] }
   contextEvidence?: ContextEvidence
   summary: string; prUrl?: string; branch?: string; commit?: string; testOutput?: string; error?: string
   artifactUrl?: string; risks?: TaskRisk[]
@@ -95,4 +96,4 @@ export interface RoutePatch {
   pinnedAgent?: string | null; priority?: number | keyof typeof PRIORITY_LABELS; files?: string[]
   dependsOn?: string[]; clearEscalation?: boolean
 }
-export interface ReviewRequest { verdict: 'approve' | 'reject'; feedback?: string; by?: string }
+export interface ReviewRequest { reviewedCommit?: string; verdict: 'approve' | 'reject'; feedback?: string; by?: string }

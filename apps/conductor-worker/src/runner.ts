@@ -5,6 +5,7 @@ import type {
   TaskQuotaExhaustedMsg,
   TaskResult,
 } from '@cortex/shared-types';
+import { failureTests, retryContext, retryRecord } from './retry-context.js';
 import { auditPatch, prepareBrief, type Brief, type Lookup } from './auto-context.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -187,6 +188,7 @@ export async function runTask(
   let engineSummary = '';
   const strict = deps.env.CORTEX_CONTEXT === 'required' || task.context['contextPolicy'] === 'required';
   let brief: Brief | undefined;
+  let record: Awaited<ReturnType<typeof retryRecord>> | undefined;
   let needsReview = false;
 
   const log = (level: 'info' | 'warn' | 'error', m: string): void => logger[level](`task ${task.id}: ${m}`);
@@ -215,7 +217,11 @@ export async function runTask(
   });
   const complete = (status: 'completed' | 'review' | 'failed', result: TaskResult): RunOutcome => ({
     kind: status,
-    msg: { type: 'task.complete', taskId: task.id, status, result, attempt: task.attempt },
+    msg: { type: 'task.complete', taskId: task.id, status, result: status === 'failed' && record ? {
+      ...result, retryContext: { ...record, attempt: task.attempt,
+        kind: result.error?.includes('tests failed') ? 'tests' : 'worker',
+        tests: failureTests(result.testOutput) },
+    } : result, attempt: task.attempt },
   });
   const fail = (errors: Array<string | null>, extra: Partial<TaskResult> = {}): RunOutcome => {
     const error = errors.filter((e): e is string => e !== null).join('\n');
@@ -299,7 +305,7 @@ export async function runTask(
     if (brief?.text) {
       const enriched = [prompt, brief.text].join('\n\n');
       if ((adapter.promptLength?.(enriched) ?? enriched.length) <= PROMPT_LIMIT) prompt = enriched;
-      else brief = undefined;
+      else if (brief.source !== 'assigned') brief = undefined;
     }
     return prompt;
   };
@@ -368,7 +374,16 @@ export async function runTask(
     // 3. engine
     const testCommand = nonEmpty(task.testCommand) ?? project.test;
     if (strict || (deps.lookup && deps.env.CORTEX_CONTEXT !== 'off' && task.context['contextPolicy'] !== 'off')) {
-      brief = await prepareBrief(task, worktree, deps.lookup, signal, strict);
+      const adaptive = strict && task.context['adaptiveContext'] === true;
+      const previous = adaptive ? await retryContext(task, worktree) : undefined;
+      const hits = previous?.hits;
+      const target = adaptive && !task.route.model
+        ? { ...task, route: { ...task.route, model: adapter.defaultModel() } } : task;
+      brief = await prepareBrief(target, worktree, hits ? async () => hits : deps.lookup, signal, strict);
+      if (adaptive && brief.paths.length) {
+        record = await retryRecord(task, worktree, brief);
+        if (previous) brief.text = previous.note + '\n' + brief.text;
+      }
       if (signal.aborted) return aborted();
       activity.phase(`Cortex: ${brief.source}, ${brief.paths.length} paths`);
       if (strict && !brief.paths.length) {

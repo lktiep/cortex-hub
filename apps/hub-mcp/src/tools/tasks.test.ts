@@ -88,6 +88,18 @@ describe('cortex_task_list', () => {
 })
 
 describe('cortex_task_status', () => {
+  it('returns a reusable compact review packet without raw worker output', async () => {
+    const commit = 'a'.repeat(40)
+    const result = JSON.stringify({ commit, summary: 'secret', testOutput: 'secret',
+      contextEvidence: { taskId: 't', commit, attempt: 2, paths: ['main.ts'], testsPassed: true } })
+    const res = await tool('cortex_task_status', {
+      task: { id: 't', title: 'fix', status: 'review', result }, logs: [{ message: 'secret' }],
+    })(parsed('cortex_task_status', { taskId: 't', compact: true }))
+    const packet = res.content[0]!.text
+    expect(packet).not.toContain('secret')
+    expect(JSON.parse(packet).workerReport).toMatchObject({ commit, paths: ['main.ts'], attempt: 2 })
+  })
+
   it('puts each log row on one line, a progress row as its last three lines', async () => {
     const res = await tool('cortex_task_status', {
       task: { id: 't1', title: 'one', status: 'in_progress' },

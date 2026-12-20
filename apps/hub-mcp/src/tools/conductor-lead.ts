@@ -170,11 +170,12 @@ export function registerConductorLeadTools(server: McpServer, env: Env): void {
     {
       taskId: z.string().describe('Task ID'),
       verdict: z.enum(['approve', 'reject']),
+      reviewedCommit: z.string().optional().describe('Full commit inspected. Required for a paired approval.'),
       feedback: z.string().optional().describe('Why; sent back to the worker on reject'),
     },
-    async ({ taskId, verdict, feedback }) => {
+    async ({ taskId, verdict, feedback, reviewedCommit }) => {
       try {
-        const res = await post(env, `/api/conductor/${encodeURIComponent(taskId)}/review`, { verdict, feedback })
+        const res = await post(env, `/api/conductor/${encodeURIComponent(taskId)}/review`, { verdict, feedback, reviewedCommit })
         if (!res.ok) return fail(await errorText(res))
         const { task } = (await res.json()) as { task: { id: string; task_key: string | null; status: string } }
         return ok(`**Review recorded** — ${task.task_key ?? task.id} is now ${task.status}`)

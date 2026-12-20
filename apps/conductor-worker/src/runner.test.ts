@@ -1187,6 +1187,15 @@ it('required mode cannot be turned off by task metadata or a full prompt', async
 describe('strict worker verification', () => {
   const scope = { files: ['engine.txt'], context: { contextPolicy: 'required' } };
 
+  it('sends only the failing test names for retry, never source excerpts', async () => {
+    const h = harness(fakeEngine().adapter);
+    const out = await run(makeTask({ ...scope, context: { ...scope.context, adaptiveContext: true },
+      testCommand: 'echo PASS ok.test.ts; echo FAIL exp.test.ts; exit 1' }), h);
+    expect(msgOf(out).result.retryContext).toMatchObject({
+      attempt: 3, kind: 'tests', tests: ['exp.test.ts'], paths: ['engine.txt'],
+    });
+  });
+
   it('attaches evidence from a passing test and the pushed commit', async () => {
     const h = harness(fakeEngine().adapter);
     const out = await run(makeTask({ ...scope, testCommand: 'echo passed' }), h);
