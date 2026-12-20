@@ -108,6 +108,11 @@ export function stringList(raw: string | null | undefined): string[] {
 export function taskContext(row: TaskRow): TaskContext {
   const parsed = parseJson<unknown>(row.context, {})
   const context = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as TaskContext) : {}
+  if (context.harness === 'v2') {
+    context.contextPolicy = 'required'
+    context.adaptiveContext = true
+    if (Array.isArray(context.independentReviewers)) context.reviewPolicy = 'risk'
+  }
   if (context.reviewPolicy === 'risk') context.contextPolicy = 'required'
   return context
 }

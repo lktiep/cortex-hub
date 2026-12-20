@@ -1361,12 +1361,14 @@ export type EfficiencyRow = {
 }
 export function getInsights(projectId:string) {
   return apiFetch<{
+    routes?:{workload:string;executor:string;model:string;effort:string|null;samples:number;passed:number;blocked:boolean;medianMs:number|null}[]
+    fileRecall?:{files:number;model:string;building:boolean;failed?:boolean;done?:number;total?:number;calls:number;hits:number;fallbacks:number;p95:number|null}
     indexSlots:{active:number;limit:number;waiting:number}; synced:number|null; rows:EfficiencyRow[]; configured:string[]
     live:{inFlight:number; limit:number; waitingQueries:number; waitingBackground:number
       joined:number; batch:number; models:string[]
       lanes:{lane:string;count:number;errors:number;wait:number|null;service:number|null}[]}
     jobs:{branch:string;status:string;progress:number;mem9_status:string|null;mem9_progress:number|null
       created_at:string;started_at:string|null;completed_at:string|null;skipped:boolean
-      embedded:number|null;reused:number|null;unchanged:number|null;embedMs:number|null}[]
+      filesRead:number|null;cachedFiles:number|null;shared:number|null;embedded:number|null;reused:number|null;unchanged:number|null;embedMs:number|null}[]
   }>(`/api/insights?projectId=${encodeURIComponent(projectId)}`)
 }

@@ -3,6 +3,7 @@
 // and why the others wait, without reading the database or the registry.
 // The DB half below them loads that state, applies the result and pushes the
 // assignments (dispatch), and serves pull-mode pickups (pickForPull).
+import { adaptive, type Metric } from './learning.js'
 import type { EngineInfo, Executor, RouteSpec, WaitReason } from '@cortex/shared-types'
 import { db } from '../db/client.js'
 import { baseBranchFor, getConductorConfig, type ConductorConfig } from './config.js'
@@ -343,11 +344,11 @@ export function projectOrgs(): Map<string, string> {
   return new Map(rows.map((r) => [r.id, r.org_id]))
 }
 
-function toCandidate(row: TaskRow, defaultFallback: RouteSpec[], orgOf: Map<string, string>): CandidateTask {
+function toCandidate(row: TaskRow, defaultFallback: RouteSpec[], orgOf: Map<string, string>, cache:Map<string,Metric[]>): CandidateTask {
   return {
     id: row.id, projectId: row.project_id, priority: row.priority, createdAt: row.created_at,
     dependsOn: stringList(row.depends_on), requiredCapabilities: stringList(row.required_capabilities),
-    files: stringList(row.files), routes: routesOf(row, defaultFallback),
+    files: stringList(row.files), routes: adaptive(row,routesOf(row, defaultFallback),cache),
     pinnedAgent: row.pinned_agent || null, declined: declinedBy(row), lastAgent: row.last_agent,
     inPlan: row.task_key !== null, failedRoutes: failedRoutesOf(row),
     orgId: row.project_id === null ? null : orgOf.get(row.project_id) ?? null, apiKeyOwner: row.api_key_owner,
@@ -358,7 +359,8 @@ function loadState(now: number, cfg: ConductorConfig): { input: SelectionInput; 
   const nowIso = isoSeconds(now)
   const rows = pendingWork()
   const orgOf = projectOrgs()
-  const pending = rows.map((r) => toCandidate(r, cfg.defaultFallback, orgOf))
+  const cache=new Map<string,Metric[]>()
+  const pending = rows.map((r) => toCandidate(r, cfg.defaultFallback, orgOf,cache))
   const quota = db.prepare(
     'SELECT host, executor, model, exhausted_until AS exhaustedUntil FROM conductor_quota WHERE exhausted_until > ?',
   ).all(nowIso) as QuotaRow[]

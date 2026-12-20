@@ -421,6 +421,34 @@ export class VectorStore {
     return points
   }
 
+  /** Fetch only selected payload fields, never the dense vectors. */
+  async payloads(ids: string[], fields: string[]) {
+    const rows: Array<{id: string; payload: Record<string, unknown>}> = []
+    for (let i = 0; i < ids.length; i += 512) {
+      const res = await fetch(`${this.baseUrl}/collections/${this.collection}/points`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: ids.slice(i,i+512), with_payload: fields, with_vector: false }),
+        signal: AbortSignal.timeout(30000),
+      })
+      if (!res.ok) throw new Error(`Qdrant retrieve failed (${res.status})`)
+      const data = await res.json() as {result: typeof rows}
+      if (!Array.isArray(data.result)) throw new Error('Missing Qdrant retrieve result')
+      rows.push(...data.result)
+    }
+    return rows
+  }
+
+  async patchPayload(ids: string[], payload: Record<string,unknown>) {
+    for (let i = 0; i < ids.length; i += 512) {
+      const res = await fetch(`${this.baseUrl}/collections/${this.collection}/points/payload?wait=true`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ points: ids.slice(i,i+512), payload }),
+        signal: AbortSignal.timeout(30000),
+      })
+      if (!res.ok) throw new Error(`Qdrant patch payload failed (${res.status})`)
+    }
+  }
+
   /** Delete points by id, a thousand per request. */
   async deletePoints(ids: string[]): Promise<void> {
     for (let i = 0; i < ids.length; i += 1000) {

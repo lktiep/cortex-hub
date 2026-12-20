@@ -5,6 +5,21 @@
 # GitNexus runs as a standalone eval-server for code intelligence
 
 services:
+  file-encoder:
+    profiles: [semantic]
+    image: ollama/ollama:0.34.4
+    container_name: cortex-file-encoder
+    restart: unless-stopped
+    cpus: 3
+    cpu_shares: 128
+    mem_limit: 2500m
+    memswap_limit: 2500m
+    environment:
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+    volumes:
+      - file-models:/root/.ollama
+
   # ─────────────────────────────────────────────
   # Qdrant — Vector Database
   # ─────────────────────────────────────────────
@@ -399,6 +414,8 @@ services:
           memory: 128M
 
 volumes:
+  file-models:
+    name: cortex-file-models
   qdrant-data:
     name: cortex-qdrant-data
   api-data:

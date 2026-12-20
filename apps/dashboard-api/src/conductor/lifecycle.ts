@@ -5,6 +5,7 @@
 // the same transaction. After the commit, the messages the step queued are
 // sent, the worker it freed is marked idle and a dispatch pass runs, so every
 // push follows committed state.
+import { grade } from './learning.js'
 import type {
   ReviewRequest, RoutePatch, RouteSpec, TaskQuotaExhaustedMsg, TaskResult, TaskReview, TaskRevokedMsg,
 } from '@cortex/shared-types'
@@ -553,6 +554,7 @@ function forgetFailedRoutes(taskId: string): void {
  * the lead, once.
  */
 function countFailure(task: TaskRow, error: string, now: number = Date.now()): Settled {
+  grade(task,false,now)
   const failCount = task.fail_count + 1
   db.prepare('UPDATE conductor_tasks SET fail_count = ? WHERE id = ?').run(failCount, task.id)
   rememberFailedRoute(task)
@@ -790,6 +792,9 @@ export function reviewTask(taskId: string, req: ReviewRequest, via: 'mcp' | 'das
     const now = Date.now()
 
     if (req.verdict === 'approve') {
+      if (task.kind === 'work' && taskContext(task).harness==='v2' && !hasContextReceipt(task)) {
+        return refused({ok:false,status:409,error:'Cortex v2 requires a scoped, tested worker commit'})
+      }
       if (task.kind === 'work' && taskContext(task).contextPolicy === 'required' && via === 'mcp') {
         if (by === task.assigned_to_agent) return refused({ ok: false, status: 403, error: 'another reviewer must approve this task' })
         if (!hasContextReceipt(task)) {
@@ -829,6 +834,7 @@ export function reviewTask(taskId: string, req: ReviewRequest, via: 'mcp' | 'das
           attempt: task.attempt, commit: fixed?.commit, paths: fixed?.contextEvidence?.paths,
         }))
       }
+      if (via==='mcp' && by!==task.assigned_to_agent && hasContextReceipt(task)) grade(task,true,now)
       logTask(taskId, by, 'approved', req.feedback?.slice(0, LOG_MESSAGE_MAX))
       const updated = current(taskId)
       const sends: Send[] = []
@@ -847,6 +853,7 @@ export function reviewTask(taskId: string, req: ReviewRequest, via: 'mcp' | 'das
       if (plan && plan.reviewers.includes(by) && req.reviewedCommit === plan.commit) {
         logTask(task.id, by, 'review_checkpoint', JSON.stringify([task.attempt, plan.commit, task.branch]))
       }
+      if (via==='mcp' && by!==task.assigned_to_agent && hasContextReceipt(task)) grade(task,false,now)
       rejectWork(task, by, feedback, now)
       return { outcome: { ok: true, task: current(taskId) }, worker: null }
     }

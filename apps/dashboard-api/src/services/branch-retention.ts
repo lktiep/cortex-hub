@@ -1,3 +1,4 @@
+import { changeMembership } from './branch-points.js'
 import { execFile } from 'child_process'
 import { existsSync, readFileSync } from 'fs'
 import { mkdtemp, rm } from 'fs/promises'
@@ -285,7 +286,11 @@ export async function sweepProjectBranches(
     try {
       const points = await countPoints(store, filter)
       if (!opts.dryRun) {
-        if (points > 0) await store.deleteByFilter(filter)
+        if (points > 0) {
+          const matches=await store.scrollAll(filter,{payload:['branch']})
+          if (matches.length!==points) throw new Error('Branch membership changed during retention')
+          await changeMembership(store,matches,branch,false)
+        }
         // After the points: if their delete fails the rows stay, and the next
         // sweep finds the branch again. Without its rows a later push indexes
         // the branch afresh instead of finding it "already indexed". A pending

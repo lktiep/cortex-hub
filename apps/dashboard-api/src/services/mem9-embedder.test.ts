@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { mkdirSync, rmSync, writeFileSync } from 'fs'
 import { join } from 'path'
@@ -25,7 +26,7 @@ const routing = vi.hoisted(() => ({ models: [] as string[] }))
 
 function matches(payload: Record<string, unknown>, filter?: { must?: Condition[]; must_not?: Condition[] }): boolean {
   const test = (c: Condition) =>
-    c.match.any ? c.match.any.includes(payload[c.key]) : payload[c.key] === c.match.value
+    c.match.any ? c.match.any.includes(payload[c.key]) : [payload[c.key]].flat().includes(c.match.value)
   return (filter?.must ?? []).every(test) && !(filter?.must_not ?? []).some(test)
 }
 
@@ -55,6 +56,12 @@ vi.mock('@cortex/shared-mem9', async (importOriginal) => {
       return { sparseVectorEnabled: true }
     }
     async ensurePayloadIndex() {}
+    async payloads(ids:string[]) {
+      return ids.flatMap(id=>qdrant.points.get(id)??[])
+    }
+    async patchPayload(ids:string[],payload:Record<string,unknown>) {
+      for (const id of ids) Object.assign(qdrant.points.get(id)?.payload ?? {},payload)
+    }
     async scrollAll(filter: { must?: Condition[] }, opts: { vector?: boolean } = {}) {
       if (opts.vector) qdrant.lookups++
       return [...qdrant.points.values()]
@@ -111,7 +118,7 @@ const tree = {
   'src/b.ts': 'export function b() { return 2 }\n',
 }
 
-const branchPoints = (branch: string) => [...qdrant.points.values()].filter((p) => p.payload['branch'] === branch)
+const branchPoints = (branch: string) => [...qdrant.points.values()].filter((p) => [p.payload['branch']].flat().includes(branch))
 
 describe('chunk identity', () => {
   it('gives the same chunk the same id and any change another', () => {
@@ -143,6 +150,16 @@ describe('embedProject — incremental', () => {
   })
 
   afterAll(() => rmSync(reposDir, { recursive: true, force: true }))
+
+  it('skips reads only for clean blobs across branches',async()=>{
+    writeTree(tree)
+    execFileSync('git',['init','-q'],{cwd:repo})
+    execFileSync('git',['add','.'],{cwd:repo})
+    await embedProject(PROJECT,'main','start')
+    expect(await embedProject(PROJECT,'fork','same')).toMatchObject({cachedFiles:2,filesRead:0,embedded:0})
+    writeFileSync(join(repo,'src/a.ts'),'export const different=true')
+    expect(await embedProject(PROJECT,'fork','edit')).toMatchObject({cachedFiles:1,filesRead:1,embedded:1})
+  })
 
   it('embeds every chunk the first time and none when nothing changed', async () => {
     writeTree(tree)
@@ -187,7 +204,7 @@ describe('embedProject — incremental', () => {
     expect(branchPoints('main').some((p) => p.payload['file_path'] === 'src/b.ts')).toBe(false)
   })
 
-  it('copies a new branch in large storage windows and keeps edits and deletions isolated', async () => {
+  it('shares a new branch without copying vectors and keeps edits and deletions isolated', async () => {
     vi.stubEnv('MEM9_REUSE_BATCH_SIZE','64')
     vi.stubEnv('MEM9_BATCH_SIZE','8')
     try {
@@ -201,7 +218,9 @@ describe('embedProject — incremental', () => {
       embedCalls.sizes=[]
       const result=await embedProject(PROJECT,'feat/fork','fork')
       expect(result).toMatchObject({status:'done',chunks:256,reused:256,embedded:0})
-      expect([qdrant.lookups,qdrant.writes]).toEqual([4,4])
+      expect([qdrant.lookups,qdrant.writes]).toEqual([0,0])
+      expect(qdrant.points.size).toBe(256)
+      expect(result.shared).toBe(256)
       expect(embedCalls.sizes).toEqual([])
       delete files['src/0.ts']
       files['src/1.ts']='export const n = 987654'
@@ -210,6 +229,10 @@ describe('embedProject — incremental', () => {
       expect(edit).toMatchObject({status:'done',embedded:1,removed:2,unchanged:254})
       expect(branchPoints('main')).toHaveLength(256)
       expect(branchPoints('feat/fork')).toHaveLength(255)
+      expect(qdrant.points.size).toBe(257)
+      const main = await embedProject(PROJECT,'main','merge')
+      expect(main.embedded).toBe(0)
+      expect(qdrant.points.size).toBe(255)
     } finally { vi.unstubAllEnvs() }
   })
 

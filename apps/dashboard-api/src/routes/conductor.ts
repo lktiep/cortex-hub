@@ -619,7 +619,7 @@ conductorRouter.post('/', async (c) => {
       b.fallback === undefined || b.fallback === null ? null : JSON.stringify(b.fallback),
       JSON.stringify(files),
       b.branch ?? null,
-      (b.reviewRequired || b.metadata?.contextPolicy === 'required') ? 1 : 0,
+      (b.reviewRequired || b.metadata?.contextPolicy === 'required' || b.metadata?.harness==='v2') ? 1 : 0,
     )
 
     logTask(id, createdByAgent, 'created', parentTaskId ? `Subtask of ${parentTaskId}` : undefined)
@@ -816,7 +816,7 @@ conductorRouter.put('/:id', async (c) => {
     if (taskContext(existing).contextPolicy === 'required' && context && 'contextPolicy' in context && context.contextPolicy !== 'required') {
       return c.json({ error: 'required context cannot be downgraded' }, 409)
     }
-    if (context && typeof context === 'object' && ('lastFailure' in context || 'independentReviewers' in context || 'reviewPolicy' in context)) {
+    if (context && typeof context === 'object' && ('harness' in context || 'workload' in context || 'lastFailure' in context || 'independentReviewers' in context || 'reviewPolicy' in context)) {
       return c.json({ error: 'retry memory and reviewer policy cannot be edited' }, 409)
     }
 

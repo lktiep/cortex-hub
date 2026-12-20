@@ -1,3 +1,4 @@
+import { queueRecall } from './file-recall.js'
 import { indexSlots } from '../lib/index-budget.js'
 import type { ChildProcess } from 'child_process';
 import { execFile, spawn } from 'child_process'
@@ -327,6 +328,8 @@ function runCommand(cmd: string, args: string[], cwd: string, jobId: string): Pr
 // branch waiting in line absorbs any further request for it.
 
 interface QueuedJob {
+  readyAt?:number
+  accepting?:boolean
   jobId: string
   branch: string
   force: boolean
@@ -366,8 +369,9 @@ export function requestIndexing(
 
   // A job for this branch has not started yet: when it does it clones the
   // branch as it is then, which already includes whatever this request is for.
-  const waiting = queue?.waiting.find((job) => job.branch === branch)
-  if (waiting) {
+  const waiting = queue?.running?.accepting && queue.running.branch===branch
+    ? queue.running : queue?.waiting.find((job) => job.branch === branch)
+  if (waiting && db.prepare("SELECT 1 FROM index_jobs WHERE id=? AND status='pending'").get(waiting.jobId)) {
     if (opts.force) waiting.force = true
     appendLog(waiting.jobId, `↪ A ${triggeredBy} request for ${branch} joined this job`)
     return { jobId: waiting.jobId, branch, queued: true, coalesced: true }
@@ -382,7 +386,8 @@ export function requestIndexing(
     queue = { running: null, waiting: [], idle: Promise.resolve() }
     queues.set(projectId, queue)
   }
-  queue.waiting.push({ jobId, branch, force: opts.force ?? false })
+  const delay=triggeredBy==='push' ? Math.max(0,Math.min(10000,Number(process.env['INDEX_PUSH_WINDOW_MS'] ?? 500)||0)) : 0
+  queue.waiting.push({ jobId, branch, force: opts.force ?? false, readyAt:Date.now()+delay,accepting:true })
 
   const queued = queue.running !== null
   if (queued) {
@@ -405,7 +410,10 @@ async function drain(projectId: string, queue: ProjectQueue): Promise<void> {
     queue.running = job
     try {
       const current = job
+      const delay=(current.readyAt??0)-Date.now()
+      if (delay>0) await new Promise(resolve=>setTimeout(resolve,delay))
       await indexSlots.run(async () => {
+        current.accepting=false
         // Check cancellation after admission, including time waiting behind other projects.
         const row = db.prepare('SELECT status FROM index_jobs WHERE id = ?').get(current.jobId) as { status: string } | undefined
         if (row?.status === 'pending') await indexBranch(projectId, current.jobId, current.branch, current.force)
@@ -713,6 +721,7 @@ async function indexBranch(projectId: string, jobId: string, branch: string, for
     // ── Steps 4-5: Embed, then learn from the docs ──
     // Awaited: the next job of this project must not start on top of them.
     await embedAndBuildDocs(projectId, jobId, branch, repoDir)
+    if (isDefault) queueRecall(projectId)
   } catch (err) {
     const errorMsg = err instanceof Error ? err.message : String(err)
     logger.error(`[${jobId}] Indexing failed: ${errorMsg}`)
@@ -739,7 +748,8 @@ async function embedAndBuildDocs(projectId: string, jobId: string, branch: strin
       jobId,
       `${result.status === 'done' ? '✅' : '⚠️'} mem9 ${result.status}: ${result.chunks} chunks — ` +
         `${result.embedded ?? 0} embedded, ${result.reused ?? 0} reused, ` +
-        `${result.unchanged ?? 0} unchanged, ${result.removed ?? 0} removed in ${Math.round(performance.now() - embedStart)} ms`,
+        `${result.unchanged ?? 0} unchanged, ${result.removed ?? 0} removed in ${Math.round(performance.now() - embedStart)} ms; ` +
+        `${result.shared ?? 0} shared, ${result.filesRead ?? 0} files read, ${result.cachedFiles ?? 0} cached`,
     )
     if (result.errors.length > 0) {
       appendLog(jobId, `⚠️ mem9 errors: ${result.errors.slice(0, 3).join('; ')}`)

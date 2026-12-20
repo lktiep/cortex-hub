@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { insightsRouter, validRows } from './insights.js'
 
 vi.mock('../db/client.js', () => ({ get db(){return testDb} }))
+vi.mock('../conductor/learning.js',()=>({history:()=>[]}))
 vi.mock('./llm.js',()=>({embeddingModels:()=>['test']}))
 const testDb=new Database(':memory:')
 const schema=readFileSync(new URL('../db/schema.sql', import.meta.url),'utf8')

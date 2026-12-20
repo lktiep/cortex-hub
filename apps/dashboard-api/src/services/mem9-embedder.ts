@@ -1,3 +1,5 @@
+import { cleanBlobs, manifest, remember, type Part } from './chunk-manifest.js'
+import { changeMembership } from './branch-points.js'
 import { pressure, normalBatch } from '../lib/embedding-pressure.js'
 /**
  * Mem9 Code Embedder Service
@@ -12,7 +14,7 @@ import { pressure, normalBatch } from '../lib/embedding-pressure.js'
  * the model, and deletes the ids the tree no longer produces.
  */
 
-import { readdirSync, readFileSync, statSync } from 'fs'
+import { readdirSync, readFileSync, lstatSync } from 'fs'
 import { join, extname, relative, sep } from 'path'
 import { createHash } from 'crypto'
 import {
@@ -83,6 +85,7 @@ function calculateTimeout(chunkCount: number): number {
 interface ChunkResult {
   filePath: string
   chunkIndex: number
+  part: Part
   content: string
 }
 
@@ -101,6 +104,9 @@ export interface EmbedResult {
   /** Distinct texts sent to the embedding model. */
   embedded?: number
   /** Chunks whose vector was copied from a point with the same text. */
+  filesRead?: number
+  cachedFiles?: number
+  shared?: number
   reused?: number
   /** Chunks already stored under the same id, left alone. */
   unchanged?: number
@@ -182,12 +188,7 @@ async function collectSourceFiles(dir: string): Promise<Array<{ path: string; re
   const skipPackages = skipsPackagesDir(dir)
 
   async function walk(currentDir: string) {
-    let entries: string[]
-    try {
-      entries = readdirSync(currentDir)
-    } catch {
-      return
-    }
+    const entries = readdirSync(currentDir)
 
     for (const entry of entries) {
       if (++visited % 100 === 0) await yieldToEventLoop()
@@ -195,12 +196,7 @@ async function collectSourceFiles(dir: string): Promise<Array<{ path: string; re
       if (entry === 'packages' && skipPackages) continue
 
       const fullPath = join(currentDir, entry)
-      let stat
-      try {
-        stat = statSync(fullPath)
-      } catch {
-        continue
-      }
+      const stat = lstatSync(fullPath)
 
       if (stat.isDirectory()) {
         await walk(fullPath)
@@ -269,37 +265,16 @@ export async function embedProject(
   onProgress?: (progress: number, successChunks: number, totalChunks: number) => void,
   repoDir: string = join(REPOS_DIR, projectId),
 ): Promise<EmbedResult> {
-  // First pass: count chunks to calculate dynamic timeout
-  // The actual embedding happens in embedProjectInternal
-  // We use a clearable timer so it doesn't fire after success
-  let timer: ReturnType<typeof setTimeout> | null = null
-
-  const timeoutPromise = new Promise<EmbedResult>((resolve) => {
-    // Start with max timeout; embedProjectInternal will adjust it after counting chunks
-    timer = setTimeout(() => {
-      logger.warn(`[${jobId}] mem9 embedding timed out after ${MAX_TIMEOUT_MS / 1000}s (max)`)
-      resolve({ status: 'error', chunks: 0, errors: [`Embedding timed out (${MAX_TIMEOUT_MS / 1000}s max limit)`] })
-    }, MAX_TIMEOUT_MS)
+  // Never release a project lock while its previous writer is still active.
+  // Per-request timeouts bound transport calls. Check the job budget cooperatively.
+  const started = Date.now()
+  let deadline = started + MAX_TIMEOUT_MS
+  const guard = () => {
+    if (Date.now()>deadline) throw new Error('Embedding exceeded its time budget')
+  }
+  return embedProjectInternal(projectId, branch, jobId, repoDir, guard, onProgress, n=>{
+    deadline=Date.now()+calculateTimeout(n)
   })
-
-  const embedPromise = embedProjectInternal(projectId, branch, jobId, repoDir, onProgress, (chunkCount) => {
-    // Callback: adjust timeout based on actual chunk count
-    if (timer) {
-      clearTimeout(timer)
-      const dynamicMs = calculateTimeout(chunkCount)
-      logger.info(`[${jobId}] Dynamic timeout set: ${Math.round(dynamicMs / 1000)}s for ${chunkCount} chunks`)
-      timer = setTimeout(() => {
-        logger.warn(`[${jobId}] mem9 embedding timed out after ${Math.round(dynamicMs / 1000)}s`)
-      }, dynamicMs)
-    }
-  })
-
-  const result = await Promise.race([embedPromise, timeoutPromise])
-
-  // Clear the timer on completion to prevent orphaned timeout warnings
-  if (timer) clearTimeout(timer)
-
-  return result
 }
 
 async function embedProjectInternal(
@@ -307,6 +282,7 @@ async function embedProjectInternal(
   branch: string,
   jobId: string,
   repoDir: string,
+  guard: () => void,
   onProgress?: (progress: number, successChunks: number, totalChunks: number) => void,
   onChunkCount?: (count: number) => void,
 ): Promise<EmbedResult> {
@@ -323,29 +299,31 @@ async function embedProjectInternal(
     return { status: 'done', chunks: 0, errors: ['No source files found'] }
   }
 
-  // 2. Chunk all files
-  //
-  // Reading and chunking a large tree is synchronous work on the thread that
-  // also answers every search; hand the event loop back every few files so a
-  // query that arrives mid-index waits milliseconds, not the whole walk.
+  const blobs=await cleanBlobs(repoDir,projectId)
+  let cachedFiles=0
+  const readParts=(file:string)=>chunkText('// File: '+file+'\n'+readFileSync(join(repoDir,file),'utf8'))
   const allChunks: ChunkResult[] = []
   for (const [fileIdx, file] of sourceFiles.entries()) {
     if (fileIdx % YIELD_EVERY_FILES === YIELD_EVERY_FILES - 1) await yieldToEventLoop()
-    try {
-      const content = readFileSync(file.path, 'utf-8')
-      // Prepend file path as context
-      const enriched = `// File: ${file.relativePath}\n${content}`
-      const chunks = chunkText(enriched)
-      chunks.forEach((chunk, i) => {
-        allChunks.push({
-          filePath: file.relativePath,
-          chunkIndex: i,
-          content: chunk,
-        })
-      })
-    } catch {
-      // Skip unreadable files
+    const key=blobs.get(file.relativePath)
+    const saved=key ? manifest(key) : undefined
+    if (saved) {
+      cachedFiles++
+      saved.forEach((part,chunkIndex)=>allChunks.push({filePath:file.relativePath,chunkIndex,content:'',part}))
+      continue
     }
+    const parts:Part[]=[]
+    for (const [chunkIndex,content] of readParts(file.relativePath).entries()) {
+      const hash=chunkContentHash(content)
+      const length=tokenLengths.get(hash) ?? tokenizeCode(content).length
+      if (tokenLengths.size>=100000) tokenLengths.clear()
+      tokenLengths.set(hash,length)
+      const part={hash,length}
+      parts.push(part)
+      allChunks.push({filePath:file.relativePath,chunkIndex,content,part})
+      if (chunkIndex%64===63) await yieldToEventLoop()
+    }
+    if (key) remember(key,parts)
   }
 
   logger.info(`[${jobId}] Created ${allChunks.length} chunks from ${sourceFiles.length} files`)
@@ -380,33 +358,16 @@ async function embedProjectInternal(
 
   // Turn on the lexical arm of hybrid search if this collection can carry it.
   //
-  // Qdrant will not add a sparse vector to a collection that already exists, so
-  // the only way to gain one is to build the collection again — which throws away
-  // every branch stored in it, not just the one being indexed. Rebuild when this
-  // project+branch is the only tenant (it always is today), and otherwise leave
-  // the collection alone and index dense-only: search falls back by itself.
-  let otherBranchPoints = 0
-  try {
-    otherBranchPoints = await vectorStore.count({
-      must: [{ key: 'project_id', match: { value: projectId } }],
-      must_not: [{ key: 'branch', match: { value: branch } }],
-    })
-  } catch {
-    // A collection that does not exist yet cannot be counted; 0 is the answer.
-  }
-
+  // Matching a branch now includes shared points. Never drop a non-empty
+  // collection on a dimension change, even when all its points match.
   const { sparseVectorEnabled } = await vectorStore.ensureCollection(vectorSize, {
-    sparseVectorName: SPARSE_VECTOR_NAME,
-    recreate: otherBranchPoints === 0,
+    sparseVectorName: SPARSE_VECTOR_NAME, recreate: false,
   })
 
   if (sparseVectorEnabled) {
     logger.info(`[${jobId}] Hybrid search enabled: writing BM25 sparse vectors`)
   } else {
-    logger.warn(
-      `[${jobId}] Dense-only index: collection has no '${SPARSE_VECTOR_NAME}' sparse vector` +
-        (otherBranchPoints > 0 ? ` and holds ${otherBranchPoints} points from another branch` : ''),
-    )
+    logger.warn(`[${jobId}] Existing collection is dense-only`)
   }
 
   // The two lookups below filter on these. Without an index Qdrant scans every
@@ -427,11 +388,13 @@ async function embedProjectInternal(
   const wanted: Array<ChunkResult & { contentHash: string; id: string }> = []
   for (const [chunkIdx, chunk] of allChunks.entries()) {
     if (chunkIdx % YIELD_EVERY_CHUNKS === YIELD_EVERY_CHUNKS - 1) await yieldToEventLoop()
-    const contentHash = chunkContentHash(chunk.content)
+    const contentHash = chunk.part.hash
     wanted.push({
       ...chunk,
       contentHash,
-      id: chunkPointId({ projectId, branch, filePath: chunk.filePath, chunkIndex: chunk.chunkIndex, contentHash, embedFp }),
+      // Freeze the namespace at the legacy main id, even if the default
+      // branch changes. Ownership comes exclusively from the payload.
+      id: chunkPointId({ projectId, branch: 'main', filePath: chunk.filePath, chunkIndex: chunk.chunkIndex, contentHash, embedFp }),
     })
   }
 
@@ -441,19 +404,28 @@ async function embedProjectInternal(
       { key: 'branch', match: { value: branch } },
     ],
   }
-  let storedIds: Set<string>
+  let stored: Awaited<ReturnType<VectorStore['scrollAll']>>
   try {
-    storedIds = new Set((await vectorStore.scrollAll(branchFilter)).map((p) => p.id))
+    stored = await vectorStore.scrollAll(branchFilter, {payload:['branch']})
   } catch (err) {
     const msg = `Failed to list stored points: ${String(err).slice(0, 200)}`
     logger.error(`[${jobId}] ${msg}`)
     return { status: 'error', chunks: 0, errors: [msg] }
   }
 
-  const wantedIds = new Set(wanted.map((chunk) => chunk.id))
-  const todo = wanted.filter((chunk) => !storedIds.has(chunk.id))
-  const stale = [...storedIds].filter((id) => !wantedIds.has(id))
-  const unchanged = wanted.length - todo.length
+  const storedIds = new Set(stored.map(p=>p.id))
+  const wantedIds = new Set(wanted.map(chunk=>chunk.id))
+  const missing = wanted.filter(chunk=>!storedIds.has(chunk.id))
+  const stale = stored.filter(p=>!wantedIds.has(p.id))
+  const unchanged = wanted.length - missing.length
+  const shared = await vectorStore.payloads(missing.map(c=>c.id),['branch','project_id'])
+  if (shared.some(p=>p.payload.project_id!==projectId || !wantedIds.has(p.id))) {
+    throw new Error('Point scope mismatch')
+  }
+  guard()
+  await changeMembership(vectorStore,shared,branch,true)
+  const linked = new Set(shared.map(p=>p.id))
+  const todo = missing.filter(c=>!linked.has(c.id))
 
   logger.info(
     `[${jobId}] ${unchanged} chunks unchanged, ${todo.length} to write, ${stale.length} stale (${embedFp})`,
@@ -462,44 +434,33 @@ async function embedProjectInternal(
   // Notify parent to adjust dynamic timeout: only the chunks to write cost time.
   onChunkCount?.(todo.length)
 
-  // BM25 needs the exact corpus mean only when writing sparse points.
-  // New branches normally share almost all chunk hashes with the default one.
-  let tokenTotal = 0
-  let tokenHits = 0
-  if (sparseVectorEnabled && todo.length) {
-    for (const [i, chunk] of wanted.entries()) {
-      if (i % 64 === 63) await yieldToEventLoop()
-      const cached = tokenLengths.get(chunk.contentHash)
-      if (cached !== undefined) {
-        tokenTotal += cached
-        tokenHits++
-      } else {
-        const length = tokenizeCode(chunk.content).length
-        tokenLengths.set(chunk.contentHash, length)
-        tokenTotal += length
-        if (tokenLengths.size > 100000) {
-          // Evict in blocks to avoid repeatedly scanning the deleted prefix of the Map.
-          let remaining = 10000
-          for (const key of tokenLengths.keys()) {
-            tokenLengths.delete(key)
-            if (--remaining === 0) break
-          }
-        }
-      }
+  const averageLength = sparseVectorEnabled && wanted.length
+    ? wanted.reduce((n,c)=>n+c.part.length,0)/wanted.length : 0
+  // A cache hit may lack a point after eviction, migration or a failed run.
+  // Re-read only those files and verify the content before writing anything.
+  let lastPath=''
+  let parts:string[]=[]
+  for (const chunk of todo) {
+    if (chunk.content) continue
+    if (lastPath!==chunk.filePath) {
+      lastPath=chunk.filePath
+      parts=readParts(lastPath)
+      cachedFiles--
     }
+    chunk.content=parts[chunk.chunkIndex] ?? ''
+    if (chunkContentHash(chunk.content)!==chunk.contentHash) throw new Error('Checkout changed while indexing')
   }
-  const averageLength = wanted.length ? tokenTotal / wanted.length : 0
-  logger.info(`[${jobId}] BM25 reused ${tokenHits} chunk lengths`)
 
   // Qdrant can fetch and upsert many points at once. Ollama still receives
   // small requests so an interactive search can run between them.
-  let written = 0
+  let written = linked.size
   let embedded = 0
-  let reused = 0
+  let reused = linked.size
   const BATCH_SIZE = normalBatch()
   const BATCH_DELAY_MS = Math.max(0, Number(process.env['MEM9_BATCH_DELAY_MS']) || 0)
   const window = Math.min(128, Math.max(1, Math.floor(Number(process.env['MEM9_REUSE_BATCH_SIZE']) || 64)))
   for (let offset = 0; offset < todo.length;) {
+    guard()
     const batch = todo.slice(offset, offset + window)
     offset += batch.length
     const vectorsByHash = new Map<string, number[]>()
@@ -597,7 +558,7 @@ async function embedProjectInternal(
     await yieldToEventLoop()
   }
 
-  if (todo.length === 0) onProgress?.(100, unchanged, wanted.length)
+  if (todo.length === 0) onProgress?.(100, unchanged + written, wanted.length)
 
   // 7. Drop the stale points, after the new ones are in: search never sees the
   // branch half-empty. When a chunk failed, its old point is the best this
@@ -605,7 +566,7 @@ async function embedProjectInternal(
   let removed = 0
   if (stale.length > 0 && errors.length === 0) {
     try {
-      await vectorStore.deletePoints(stale)
+      await changeMembership(vectorStore,stale,branch,false)
       removed = stale.length
     } catch (err) {
       errors.push(`Failed to delete ${stale.length} stale points: ${String(err).slice(0, 100)}`)
@@ -628,11 +589,13 @@ async function embedProjectInternal(
   }
 
   return {
-    status: errors.length > 0 && written === 0 && todo.length > 0 ? 'error' : 'done',
+    status: errors.length > 0 ? 'error' : 'done',
     chunks: unchanged + written,
     errors,
     embedded,
     reused,
+    cachedFiles, filesRead:sourceFiles.length-cachedFiles,
+    shared: linked.size,
     unchanged,
     removed,
   }

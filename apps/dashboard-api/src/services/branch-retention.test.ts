@@ -45,10 +45,13 @@ vi.mock('@cortex/shared-mem9', () => ({
       if (qdrant.countStatus) throw new Error(`Qdrant count failed (${qdrant.countStatus}): no`)
       return qdrant.points.filter(matches(filter)).length
     }
-    async deleteByFilter(filter: Filter) {
+    async scrollAll(filter: Filter) {
+      return qdrant.points.flatMap((payload,i)=>matches(filter)(payload)?[{id:String(i),payload}]:[])
+    }
+    async deletePoints(ids:string[]) {
       qdrant.onDelete()
       await qdrant.deleteHold
-      const keep = qdrant.points.filter((p) => !matches(filter)(p))
+      const keep = qdrant.points.filter((_,i) => !ids.includes(String(i)))
       qdrant.events.push(`delete ${qdrant.points.length - keep.length}`)
       qdrant.points = keep
     }

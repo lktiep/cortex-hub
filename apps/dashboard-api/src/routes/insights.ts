@@ -1,3 +1,5 @@
+import { history } from '../conductor/learning.js'
+import { fileState } from '../services/file-recall.js'
 import { indexSlots } from '../lib/index-budget.js'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
@@ -27,7 +29,8 @@ interface Job {
 }
 export function summarize({tail,...job}:Job) {
   const match = /(?:✅|⚠️) mem9 \w+: \d+ chunks — (\d+) embedded, (\d+) reused, (\d+) unchanged, (\d+) removed(?: in (\d+) ms)?/.exec(tail)
-  return { ...job, skipped: tail.includes('— nothing to do'), embedded:match ? Number(match[1]) : null,
+  const files=/(\d+) shared, (\d+) files read, (\d+) cached/.exec(tail)
+  return { ...job, shared:files?Number(files[1]):null,filesRead:files?Number(files[2]):null,cachedFiles:files?Number(files[3]):null, skipped: tail.includes('— nothing to do'), embedded:match ? Number(match[1]) : null,
     reused:match ? Number(match[2]) : null, unchanged:match ? Number(match[3]) : null,
     embedMs:match?.[5] ? Number(match[5]) : null }
 }
@@ -53,7 +56,7 @@ insightsRouter.get('/',c => {
   if (!id || !exists(id)) return c.json({error:'Unknown project'},404)
   const sources=db.prepare('SELECT observed,payload FROM efficiency_snapshots WHERE project_id=? AND observed>?')
     .all(id,Date.now()-90*86400000) as {observed:number;payload:string}[]
-  return c.json({ jobs:jobs(id), indexSlots:indexSlots.stats(), live:pressure.stats(), configured:embeddingModels(),
+  return c.json({ jobs:jobs(id), routes:history(id), fileRecall:fileState(id), indexSlots:indexSlots.stats(), live:pressure.stats(), configured:embeddingModels(),
     synced:sources.length ? Math.max(...sources.map(s=>s.observed)) : null,
     rows:sources.flatMap(s=>JSON.parse(s.payload)) })
 })

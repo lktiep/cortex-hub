@@ -81,7 +81,7 @@ jobs:
       - name: Claim the next version
         id: claim
         env:
-          BUMP: ${{ inputs.bump || 'patch' }}
+          BUMP: ${{ inputs.bump || (startsWith(github.event.head_commit.message, '[major] ') && 'major') || 'patch' }}
         run: |
           read_version() {
             grep -o '"version"[[:space:]]*:[[:space:]]*"[^"]*"' version.json \

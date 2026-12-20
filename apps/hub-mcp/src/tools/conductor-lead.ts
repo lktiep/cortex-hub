@@ -61,7 +61,7 @@ const treeTasks = z.array(z.object({
   pinnedAgent: z.string().optional(),
   reviewRequired: z.boolean().optional().describe('Defaults to true for work tasks'),
   approver: z.enum(['user', 'lead']).optional().describe('Who approves a gate task'),
-  context: z.record(z.string(), z.unknown()).optional(),
+  context: z.record(z.string(), z.unknown()).optional().describe('Set harness=v2 and workload=code|test|plan|review|docs|debug for enforced scope and test evidence, independent review and adaptive ordering of allowed fallback routes.'),
 })).min(1)
 
 /** A whole plan: the arguments of cortex_task_tree_create, and what an uploaded plan file holds. */

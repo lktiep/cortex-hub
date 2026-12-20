@@ -1,3 +1,4 @@
+import { queueRecall } from './services/file-recall.js'
 import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
@@ -291,6 +292,7 @@ const port = Number(process.env.PORT) || 4000
 
 // Index jobs queue in memory; close the ones the last process was running.
 recoverInterruptedJobs()
+queueRecall()
 scheduleBranchSweep()
 scheduleSessionExpiry()
 scheduleUsageRetention()

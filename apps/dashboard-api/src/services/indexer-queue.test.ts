@@ -139,6 +139,14 @@ beforeEach(() => {
 afterAll(() => rmSync(root, { recursive: true, force: true }))
 
 describe('index queue', () => {
+  it('collapses a push burst before cloning',async()=>{
+    push('main','one')
+    const batch=Array.from({length:12},()=>requestIndexing(PROJECT,'main',{triggeredBy:'push'}))
+    await indexQueueIdle(PROJECT)
+    expect(new Set(batch.map(r=>r.jobId)).size).toBe(1)
+    expect(embedding.branches).toEqual(['main'])
+  })
+
   it('runs one job per project at a time, embedding included', async () => {
     push('main', 'one')
     push('feat', 'two')

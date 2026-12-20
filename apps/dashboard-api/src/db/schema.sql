@@ -174,6 +174,7 @@ CREATE TABLE IF NOT EXISTS conductor_task_logs (
     created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 
+CREATE INDEX IF NOT EXISTS idx_route_grades ON conductor_task_logs(id) WHERE action='route_grade';
 CREATE INDEX IF NOT EXISTS idx_conductor_task_logs_task ON conductor_task_logs(task_id);
 
 CREATE TABLE IF NOT EXISTS conductor_quota (

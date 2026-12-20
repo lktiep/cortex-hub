@@ -495,6 +495,17 @@ describe('required context evidence', () => {
     running('t', 'w1', { context: JSON.stringify({ contextPolicy: 'required' }), files: '["main.ts"]' })
   })
 
+  it('grades a v2 route only after independent approval',()=>{
+    testDb.prepare("UPDATE conductor_tasks SET context=?,current_route=?,assigned_at=?,project_id='p' WHERE id='t'")
+      .run(JSON.stringify({harness:'v2',workload:'code'}),JSON.stringify({executor:'codex',model:'local',effort:null}),new Date(Date.now()-5000).toISOString())
+    completeTask('t','w1','completed',result,1)
+    const grades=testDb.prepare("SELECT message FROM conductor_task_logs WHERE action='route_grade'")
+    expect(grades.all()).toHaveLength(0)
+    expect(reviewTask('t',{verdict:'approve',by:'lead'},'mcp').ok).toBe(true)
+    expect(grades.all()).toHaveLength(1)
+    expect(JSON.parse((grades.get() as {message:string}).message)).toMatchObject({workload:'code',passed:true,model:'local'})
+  })
+
   it('accepts a matching worker result for a different reviewer', () => {
     expect(completeTask('t', 'w1', 'completed', result, 1).ok).toBe(true)
     expect(row('t').status).toBe('review')

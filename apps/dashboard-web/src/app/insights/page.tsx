@@ -54,12 +54,24 @@ export default function Insights() {
         </section>
         <section>
           <div className={s.row}><h2>Index history</h2><span>Selected project · latest 20 jobs</span></div>
-          {data.jobs.length ? <table><thead><tr>{['Created','Branch','Graph','Embeddings','Queue','Before embed','Embed time','New','Reused','Unchanged'].map(t=><th key={t}>{t}</th>)}</tr></thead>
+          {data.jobs.length ? <table><thead><tr>{['Created','Branch','Graph','Embeddings','Queue','Before embed','Embed time','New','Reused','Shared','Unchanged','Read','Cached'].map(t=><th key={t}>{t}</th>)}</tr></thead>
             <tbody>{data.jobs.map((j,i)=><tr key={i}><td>{new Date(j.created_at).toLocaleString()}</td><td>{j.branch}</td><td>{j.skipped?'Skipped':j.status}</td>
               <td>{j.mem9_status==='embedding' ? num(j.mem9_progress)+'%' : j.mem9_status || '—'}</td>
               <td>{elapsed(j.created_at,j.started_at)}</td><td>{elapsed(j.started_at,j.completed_at)}</td><td>{duration(j.embedMs)}</td>
-              <td>{num(j.embedded)}</td><td>{num(j.reused)}</td><td>{num(j.unchanged)}</td></tr>)}</tbody></table> : <p>No indexing jobs recorded for this project.</p>}
-          <p>Skipped jobs already matched the indexed commit. A dash means no measurement was recorded.</p>
+              <td>{num(j.embedded)}</td><td>{num(j.reused)}</td><td>{num(j.shared??null)}</td><td>{num(j.unchanged)}</td><td>{num(j.filesRead??null)}</td><td>{num(j.cachedFiles??null)}</td></tr>)}</tbody></table> : <p>No indexing jobs recorded for this project.</p>}
+          <p>Shared vectors count toward reuse. Read and cached count source files. A dash means no measurement was recorded.</p>
+        </section>
+        {data.fileRecall && <section>
+          <div className={s.row}><h2>Multilingual search</h2><span>{data.fileRecall.failed?'Refresh failed':data.fileRecall.building?ratio(data.fileRecall.done??0,data.fileRecall.total??0):data.fileRecall.files?data.fileRecall.model:'Primary search only'}</span></div>
+          <table><thead><tr><th>Files</th><th>Queries</th><th>Cache hits or joined</th><th>Fallbacks</th><th>Lookup p95</th></tr></thead>
+          <tbody><tr><td>{num(data.fileRecall.files)}</td><td>{num(data.fileRecall.calls)}</td><td>{num(data.fileRecall.hits)}</td><td>{num(data.fileRecall.fallbacks)}</td><td>{duration(data.fileRecall.p95)}</td></tr></tbody></table>
+          <p>Since API start. Lookup latency covers up to 200 uncached file searches.</p>
+        </section>}
+        <section>
+          <div className={s.row}><h2>Reviewed routes</h2><span>30 days · first attempts</span></div>
+          {data.routes?.length ? <table><thead><tr><th>Workload</th><th>Executor / model</th><th>Effort</th><th>Approved</th><th>Median to approval</th><th>Promotion</th></tr></thead>
+          <tbody>{data.routes.map((r,i)=><tr key={i}><td>{r.workload}</td><td>{r.executor} / {r.model}</td><td>{r.effort??'—'}</td><td>{ratio(r.passed,r.samples)}</td><td>{duration(r.medianMs)}</td><td>{r.blocked?'Paused':r.samples<8 || r.workload==='other'?'Insufficient data':r.passed/r.samples<.8?'Below 80%':'Eligible'}</td></tr>)}</tbody></table> : <p>Waiting for graded tasks. Configured route order stays in effect.</p>}
+          <p>Up to 30 observations per route from the latest 500 grades. Failures and rejections count against approval. Time includes review.</p>
         </section>
         <section>
           <div className={s.row}><h2>Context efficiency</h2>

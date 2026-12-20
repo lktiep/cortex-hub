@@ -1,3 +1,5 @@
+import { rankedFiles, mergeFiles } from '../services/file-recall.js'
+import { matchedBranch } from '../services/branch-points.js'
 import { Hono } from 'hono'
 import { existsSync, readFileSync, readdirSync, statSync } from 'fs'
 import { join, relative, sep } from 'path'
@@ -1705,6 +1707,10 @@ intelRouter.post('/code-search', async (c) => {
     // as the tool tells them to. Searching cortex-project-cortex-hub found no collection and
     // said so only in a message nobody showed, so every such search came back empty.
     const project = findProject(projectId, scope.orgId)
+    const defaultBranch = branch ? undefined : defaultBranchOf(project?.id ?? projectId)
+
+    const asked = branch ?? defaultBranch
+    const fileVotes=project && !file ? rankedFiles(project.id,asked,query) : Promise.resolve([] as string[])
     const collectionName = `cortex-project-${project?.id ?? projectId}`
 
     // Embed query through LLM gateway — routes to configured provider (Ollama bge-m3:latest)
@@ -1716,8 +1722,6 @@ intelRouter.post('/code-search', async (c) => {
     // came back as 3–7 files, and the expected file was in the top 10 for 10 of 15 gold queries
     // (13 of 15 on one branch). Unless the caller names a branch, search the project's default
     // branch, and every branch only when that one holds nothing.
-    const defaultBranch = branch ? undefined : defaultBranchOf(project?.id ?? projectId)
-
     const searchLimit = limit ?? 10
 
     // With a reranker configured, over-fetch and let it decide the final order.
@@ -1759,7 +1763,6 @@ intelRouter.post('/code-search', async (c) => {
       return Array.isArray(data.result) ? data.result : (data.result?.points ?? [])
     }
 
-    const asked = branch ?? defaultBranch
     const res = await ask(asked)
 
     if (!res.ok) {
@@ -1797,7 +1800,7 @@ intelRouter.post('/code-search', async (c) => {
       filePath: hit.payload?.file_path as string | undefined,
       chunkIndex: hit.payload?.chunk_index as number | undefined,
       content: hit.payload?.content as string | undefined,
-      branch: hit.payload?.branch as string | undefined,
+      branch: matchedBranch(hit.payload?.branch, asked),
     })).filter((hit) => {
       const place = `${hit.filePath}#${hit.chunkIndex}`
       if (seen.has(place)) return false
@@ -1806,13 +1809,34 @@ intelRouter.post('/code-search', async (c) => {
     })
 
     let results = hits
+    const files=await fileVotes
+    let fileRecall=false
+    if (files.length && asked && hits.some(h=>h.branch===asked)) {
+      try {
+        const extra=await fetch(`${QDRANT_URL}/collections/${collectionName}/points/scroll`,{
+          method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(300),
+          body:JSON.stringify({limit:files.length,with_payload:true,with_vector:false,filter:{must:[
+            {key:'branch',match:{value:asked}},{key:'chunk_index',match:{value:0}},
+            {key:'file_path',match:{any:files}},
+          ]}}),
+        })
+        if(extra.ok) {
+          const more=(await pointsOf(extra)).map(hit=>({
+            score:0,filePath:hit.payload?.file_path as string|undefined,chunkIndex:0,
+            content:hit.payload?.content as string|undefined,branch:asked,
+          }))
+          results=mergeFiles(hits,more,files)
+          fileRecall=true
+        }
+      } catch { /* the primary ranking is still available */ }
+    }
     let reranked = false
 
     if (reranker && hits.length > 1) {
       try {
         const ranked = await reranker.rerank(
           query,
-          hits.map((h) => ({
+          results.map((h) => ({
             item: h,
             // The chunk already starts with a "// File: <path>" line, but the
             // path is worth repeating: half of what identifies a chunk is where
@@ -1835,7 +1859,7 @@ intelRouter.post('/code-search', async (c) => {
       success: true,
       // `retrieval` says what `score` means: a cosine similarity from the vector
       // arm alone, or a reciprocal-rank-fusion score once both arms have voted.
-      data: { query, projectId, retrieval: sparse ? 'hybrid' : 'vector', reranked, results },
+      data: { query, projectId, retrieval: sparse ? 'hybrid' : 'vector', reranked, ...(fileRecall?{fileRecall:true}:{}), results },
     })
   } catch (error) {
     logger.error(`Code search (Qdrant) failed: ${String(error)}`)
@@ -1910,7 +1934,7 @@ async function searchOrganization(
         filePath: hit.payload?.file_path as string | undefined,
         chunkIndex: hit.payload?.chunk_index as number | undefined,
         content: hit.payload?.content as string | undefined,
-        branch: hit.payload?.branch as string | undefined,
+        branch: matchedBranch(hit.payload?.branch, opts.branch ?? p.default_branch),
       }))))
     for (const r of settled) if (r.status === 'fulfilled') hits.push(...r.value)
   }
