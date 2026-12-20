@@ -22,6 +22,19 @@ class Meter(unittest.TestCase):
             m.main(dict(cwd=str(self.root),session_id='id',hook_event_name=kind,**args))
         return s.getvalue()
 
+    def test_ops_preflight(self):
+        config=dict(id='test',root=str(self.root),guard=True,ops_reference='kdoc-12345678')
+        (self.root/'projects.json').write_text(m.json.dumps([config]))
+        answer=dict(last_assistant_message='Không kết nối được máy chủ')
+        self.assertIn('kdoc-12345678',self.fire('UserPromptSubmit',prompt='Kết nối Builder'))
+        self.assertIn('"block"',self.fire('Stop',**answer))
+        self.assertFalse(self.fire('Stop',**answer))
+        self.fire('UserPromptSubmit',prompt='check SSH')
+        self.fire('PostToolUse',tool_name='cortex_knowledge_search',tool_input={'id':'kdoc-12345678'})
+        self.assertFalse(self.fire('Stop',**answer))
+        self.assertNotIn('kdoc-12345678',self.fire('UserPromptSubmit',prompt='edit CSS'))
+        self.assertFalse(self.fire('Stop',**answer))
+
     def test_gate(self):
         self.assertIn('itemSearch.ts',self.fire('UserPromptSubmit',prompt='itemSearch private prompt'))
         target = dict(tool_name='Edit',tool_input=dict(file_path='itemSearch.ts'))

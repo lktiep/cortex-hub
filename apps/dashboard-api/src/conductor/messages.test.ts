@@ -98,3 +98,15 @@ describe('assignedMsg', () => {
     })
   })
 })
+
+it('adds the access reference to new and resumed infrastructure work only', () => {
+  testDb.prepare("INSERT INTO knowledge_documents (id,project_id,title,tags) VALUES ('kdoc-12345678','p','private','[\"ops-preflight\"]')").run()
+  const task = {...insertTask(testDb, {id:'ops',title:'Kết nối Builder'}),project_id:'p',description:'Check health'}
+  for (const type of ['task.assigned','task.resumed'] as const) {
+    const msg=assignedMsg(task,'main',type)
+    expect(msg.task.description).toContain('kdoc-12345678')
+    expect(msg.task.description).toEqual(msg.description)
+    expect(msg.task.description).not.toContain('private')
+    expect(assignedMsg({...task,title:'UI colors'},'main',type).description).toBe('Check health')
+  }
+})

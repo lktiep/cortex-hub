@@ -14,7 +14,8 @@ def folder(item):
 
 def hints(s):
     text=''.join(x for x in unicodedata.normalize('NFD',s[:2400].lower().replace('đ','d')) if not unicodedata.combining(x))
-    patterns={'deploy':r'deploy\w*|production|playtest|phat hanh|dua len server|trien khai len|rollback|staging',
+    patterns={'ops':r'ssh|ci-builder|builder|re-?index\w*|ket noi|may chu|ollama|production|server access|connect\w*|truy cap may',
+              'deploy':r'deploy\w*|production|playtest|phat hanh|dua len server|trien khai len|rollback|staging',
               'test':r'tests?|vitest|e2e|verify|kiem thu|chay thu',
               'market':r'market\w*|cho|bao cho|tim mon',
               'setup':r'cai dat|khoi dong|onboarding|setup',
@@ -58,6 +59,12 @@ def recall(root,item,prompt,paths,ide):
     topics=hints(prompt)
     row=dict(topics=topics,recall=[],cross=[],stale=[],linked=[],source_reads=[],project_id=item['id'])
     window=[]
+    ref=item.get('ops_reference')
+    if 'ops' in topics and isinstance(ref,str) and re.fullmatch(r'kdoc-[a-f0-9]{8}',ref):
+        row['ops_reference']=ref
+        window.append('Infrastructure reference '+ref+' — fetch with cortex_knowledge_search(id="'+ref+'"). '
+                      'Check project handoff, approved access path and service identity before reporting a blocker. '
+                      'Never infer an outage from a failed SSH alias. Do not request or expose credentials.')
     candidates=[]
     signals={}
     feedback=t.HOME/'feedback.jsonl'

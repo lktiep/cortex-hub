@@ -63,3 +63,17 @@ as Codex and quality reporting permission. The device replaces its own 90-day sn
 effort and task labels with counters only. Disable sync by removing the flag. Stored
 snapshots remain until replaced or the project is deleted. No historical turns are
 inferred from benchmarks. Live provider statistics reset on dashboard API restart.
+
+### Operations preflight
+
+For each project, publish an approved, non-secret access runbook with the exact
+tag `ops-preflight`. Cortex returns the newest active reference as `project_note`
+on session start, and includes its ID on infrastructure assignments and resumes.
+Fetch by ID and verify the host, service, version and authorization before acting.
+A note supplies evidence only. It cannot grant access. Retire obsolete references.
+
+For IDEs with the plugin, add `"ops_reference": "kdoc-xxxxxxxx"` to the matching
+local project using its real document ID. With guard enabled, a recognized
+connection failure at Stop prompts one review when the matching lookup was not
+observed. This requires a client that supplies the final response and supports
+Stop decisions. The fallback never loops, runs remote commands, or saves answers.

@@ -1,3 +1,4 @@
+import { opsPreflight } from '../lib/ops-preflight.js'
 import { Hono } from 'hono'
 import { db } from '../db/client.js'
 import { findProjectByRepo, normalizeRepo } from '../lib/project-match.js'
@@ -509,7 +510,7 @@ sessionsRouter.post('/start', async (c) => {
       projectNote: !project && repo
         ? 'This repo is not registered with the hub, so code search and cortex_code_reindex do not cover it. ' +
           'Add it on the dashboard: Organizations, then New Project.'
-        : undefined,
+        : typeof project?.id === 'string' ? opsPreflight(project.id) : undefined,
       standards: [
         'SOLID Principles',
         'Clean Architecture',

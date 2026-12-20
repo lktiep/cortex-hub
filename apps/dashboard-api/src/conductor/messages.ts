@@ -1,3 +1,4 @@
+import { opsPreflight } from '../lib/ops-preflight.js'
 // Hub → worker assignment messages (spec §6.5) and the branch name a task is
 // given at its first dispatch (spec §6.1, `conductor.branchTemplate`).
 import type { AssignedTask, Executor, RouteSpec, TaskAssignedMsg, TaskHandoff, TaskReview } from '@cortex/shared-types'
@@ -52,11 +53,12 @@ function routeOf(task: TaskRow): RouteSpec {
 export function toAssignedTask(task: TaskRow, baseBranch: string): AssignedTask {
   const context = taskContext(task)
   const handoff = context.handoff
+  const note = opsPreflight(task.project_id, [task.title, task.description].join(' '))
   return {
     id: task.id,
     key: task.task_key,
     title: task.title,
-    description: task.description,
+    description: note ? [note, task.description].filter(Boolean).join('\n\n') : task.description,
     context,
     files: stringList(task.files),
     branch: task.branch ?? '',
@@ -71,11 +73,12 @@ export function toAssignedTask(task: TaskRow, baseBranch: string): AssignedTask 
 }
 
 export function assignedMsg(task: TaskRow, baseBranch: string, type: 'task.assigned' | 'task.resumed'): TaskAssignedMsg {
+  const assigned = toAssignedTask(task, baseBranch)
   return {
     type,
-    task: toAssignedTask(task, baseBranch),
+    task: assigned,
     taskId: task.id,
     title: task.title,
-    description: task.description,
+    description: assigned.description,
   }
 }

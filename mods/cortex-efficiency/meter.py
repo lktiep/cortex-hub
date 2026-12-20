@@ -204,6 +204,23 @@ def main(event):
             if time.time()-row['ts'] > 21600:
                 return
             if kind == 'Stop':
+                ref = row.get('ops_reference')
+                answer = event.get('last_assistant_message') or ''
+                failed = re.search(r'không (?:thể )?(?:kết nối|truy cập|đăng nhập)|bị từ chối xác thực|'
+                                   r'không có quyền truy cập|không vào được|không kết nối được|permission denied|'
+                                   r'cannot (?:connect|access)|unable to connect|could not connect|connection refused|'
+                                   r'authentication failed|server (?:is )?(?:down|unreachable)',answer,re.I)
+                if (ref and row.get('guard') and failed and not row.get('ops_checked')
+                        and not row.get('ops_retry') and not event.get('stop_hook_active')):
+                    row['ops_retry']=True
+                    tmp=state.with_suffix('.tmp')
+                    tmp.write_text(json.dumps(row))
+                    tmp.replace(state)
+                    print(json.dumps(dict(decision='block',reason=(
+                        'Check the project access reference via cortex_knowledge_search(id="'+ref+'") '
+                        'and authorized alternatives before concluding. If the reference or access is unavailable, '
+                        'report the exact evidence and missing prerequisite. Do not try unauthorized accounts.'))))
+                    return
                 path = transcript(event)
                 offset = row.pop('offset')
                 row.update(telemetry.measure(path,offset))
@@ -243,6 +260,11 @@ def main(event):
                     refs=tool_info(event,row.get('linked',[]),root)[4] if read else []
                     continuity.tool(row,event.get('tool_name',''),event.get('tool_input') or {},refs)
                     continuity.remember_tool(root,item,ide,event)
+                args=event.get('tool_input') or {}
+                if (row.get('ops_reference') and isinstance(args,dict) and
+                    str(event.get('tool_name','')).endswith('cortex_knowledge_search') and
+                    args.get('id')==row['ops_reference']):
+                    row['ops_checked']=True
                 row['tools']+=1
                 row['search']+=int(search)
                 row['hub_search'] |= hub

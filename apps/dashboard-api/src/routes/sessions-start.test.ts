@@ -241,6 +241,21 @@ describe('POST /api/sessions/start auto-registration', () => {
     `)
   })
 
+  it('reports only the current project operations reference, never the text of the note', async () => {
+    const insert = testDb.prepare("INSERT INTO knowledge_documents (id,project_id,title,tags,status,valid_from) VALUES (?,?,'untrusted',?,?,?)")
+    insert.run('kdoc-a0000000','another','["ops-preflight"]','active',null)
+    insert.run('kdoc-b0000000','proj-hub','["ops-preflight"]','archived',null)
+    insert.run('kdoc-c0000000','proj-hub','["ops-preflight"]','active','2999-01-01')
+    insert.run('kdoc-d0000000','proj-hub','["not-ops-preflight"]','active',null)
+    expect((await startIn(HUB_URL)).projectNote).toBeUndefined()
+    insert.run('kdoc-e0000000','proj-hub','["ops-preflight"]','active',null)
+    const note = (await startIn(HUB_URL)).projectNote
+    expect(note).toContain('kdoc-e0000000')
+    expect(note).not.toContain('untrusted')
+    testDb.prepare("UPDATE knowledge_documents SET invalidated_at=datetime('now') WHERE id='kdoc-e0000000'").run()
+    expect((await startIn(HUB_URL)).projectNote).toBeUndefined()
+  })
+
   it('registers a repo of the saved account, binds the session to it and starts indexing', async () => {
     const body = await startIn(SANDBOX)
     expect(body.autoRegistered).toMatchObject({ orgName: 'Org', username: 'acme' })
