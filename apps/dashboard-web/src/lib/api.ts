@@ -1361,7 +1361,7 @@ export type EfficiencyRow = {
 }
 export function getInsights(projectId:string) {
   return apiFetch<{
-    synced:number|null; rows:EfficiencyRow[]; configured:string[]
+    indexSlots:{active:number;limit:number;waiting:number}; synced:number|null; rows:EfficiencyRow[]; configured:string[]
     live:{inFlight:number; limit:number; waitingQueries:number; waitingBackground:number
       joined:number; batch:number; models:string[]
       lanes:{lane:string;count:number;errors:number;wait:number|null;service:number|null}[]}

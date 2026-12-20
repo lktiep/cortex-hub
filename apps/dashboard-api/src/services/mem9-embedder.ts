@@ -18,7 +18,7 @@ import { createHash } from 'crypto'
 import {
   Embedder,
   VectorStore,
-  averageTokenLength,
+  tokenizeCode,
   documentSparseVector,
   SPARSE_VECTOR_NAME,
 } from '@cortex/shared-mem9'
@@ -31,6 +31,8 @@ const logger = createLogger('mem9-embedder')
 
 /** Synchronous work between two turns of the event loop: files read, chunks hashed. */
 const YIELD_EVERY_FILES = 50
+// Count only, no source or vectors. Hash covers the complete enriched chunk.
+const tokenLengths = new Map<string, number>()
 const YIELD_EVERY_CHUNKS = 500
 const yieldToEventLoop = () => new Promise<void>((resolve) => setImmediate(resolve))
 
@@ -174,11 +176,12 @@ function chunkText(text: string, chunkSize = CHUNK_SIZE, overlap = CHUNK_OVERLAP
 
 // ── File Walking ──
 
-function collectSourceFiles(dir: string): Array<{ path: string; relativePath: string }> {
+async function collectSourceFiles(dir: string): Promise<Array<{ path: string; relativePath: string }>> {
+  let visited = 0
   const files: Array<{ path: string; relativePath: string }> = []
   const skipPackages = skipsPackagesDir(dir)
 
-  function walk(currentDir: string) {
+  async function walk(currentDir: string) {
     let entries: string[]
     try {
       entries = readdirSync(currentDir)
@@ -187,6 +190,7 @@ function collectSourceFiles(dir: string): Array<{ path: string; relativePath: st
     }
 
     for (const entry of entries) {
+      if (++visited % 100 === 0) await yieldToEventLoop()
       if (SKIP_DIRS.has(entry) || entry.startsWith('.')) continue
       if (entry === 'packages' && skipPackages) continue
 
@@ -199,7 +203,7 @@ function collectSourceFiles(dir: string): Array<{ path: string; relativePath: st
       }
 
       if (stat.isDirectory()) {
-        walk(fullPath)
+        await walk(fullPath)
       } else if (stat.isFile()) {
         const ext = extname(entry).toLowerCase()
         if (!CODE_EXTENSIONS.has(ext)) continue
@@ -215,7 +219,7 @@ function collectSourceFiles(dir: string): Array<{ path: string; relativePath: st
     }
   }
 
-  walk(dir)
+  await walk(dir)
   return files
 }
 
@@ -312,7 +316,7 @@ async function embedProjectInternal(
   logger.info(`[${jobId}] Starting mem9 embedding for ${projectId}:${branch}`)
 
   // 1. Collect source files
-  const sourceFiles = collectSourceFiles(repoDir)
+  const sourceFiles = await collectSourceFiles(repoDir)
   logger.info(`[${jobId}] Found ${sourceFiles.length} source files`)
 
   if (sourceFiles.length === 0) {
@@ -413,15 +417,6 @@ async function embedProjectInternal(
     })
   }
 
-  // BM25 measures a document against the average length of the corpus it lives
-  // in, so the average has to be the one for this project, computed before the
-  // first point is written. Unchanged points keep the sparse vector written
-  // against the average of their own run; one commit moves it by a fraction of
-  // a percent, which shifts no ranking worth re-writing every point for.
-  const averageLength = sparseVectorEnabled
-    ? averageTokenLength(allChunks.map((chunk) => chunk.content))
-    : 0
-
   // 5. Work out what changed
   //
   // Every chunk gets the id it would be stored under. An id this branch already
@@ -467,27 +462,45 @@ async function embedProjectInternal(
   // Notify parent to adjust dynamic timeout: only the chunks to write cost time.
   onChunkCount?.(todo.length)
 
-  // 6. Write the chunks that are not stored yet, in batches
-  //
-  // One batch is one lookup of reusable vectors, at most one embedding request
-  // and one Qdrant upsert. A vector is reused when a point with the same text,
-  // embedded the same way, exists on any branch of the project — a worktree
-  // branch shares nearly all of its text with the branch it came from, and a
-  // moved file shares all of its own. Only the rest goes to the model.
-  //
-  // Eight per batch because ollama embeds one request at a time: a search that
-  // arrives mid-batch waits for the whole batch. Measured on the hub (4 CPUs,
-  // all-minilm, 1500-char chunks), a batch of 32 took 2.2-4.6s and held a query
-  // for 2.3s; a batch of 8 took 0.6s and held it for 0.36s, at no loss of
-  // throughput. Override with MEM9_BATCH_SIZE / MEM9_BATCH_DELAY_MS.
+  // BM25 needs the exact corpus mean only when writing sparse points.
+  // New branches normally share almost all chunk hashes with the default one.
+  let tokenTotal = 0
+  let tokenHits = 0
+  if (sparseVectorEnabled && todo.length) {
+    for (const [i, chunk] of wanted.entries()) {
+      if (i % 64 === 63) await yieldToEventLoop()
+      const cached = tokenLengths.get(chunk.contentHash)
+      if (cached !== undefined) {
+        tokenTotal += cached
+        tokenHits++
+      } else {
+        const length = tokenizeCode(chunk.content).length
+        tokenLengths.set(chunk.contentHash, length)
+        tokenTotal += length
+        if (tokenLengths.size > 100000) {
+          // Evict in blocks to avoid repeatedly scanning the deleted prefix of the Map.
+          let remaining = 10000
+          for (const key of tokenLengths.keys()) {
+            tokenLengths.delete(key)
+            if (--remaining === 0) break
+          }
+        }
+      }
+    }
+  }
+  const averageLength = wanted.length ? tokenTotal / wanted.length : 0
+  logger.info(`[${jobId}] BM25 reused ${tokenHits} chunk lengths`)
+
+  // Qdrant can fetch and upsert many points at once. Ollama still receives
+  // small requests so an interactive search can run between them.
   let written = 0
   let embedded = 0
   let reused = 0
   const BATCH_SIZE = normalBatch()
   const BATCH_DELAY_MS = Math.max(0, Number(process.env['MEM9_BATCH_DELAY_MS']) || 0)
-  // Slow background batches briefly when interactive requests arrive.
+  const window = Math.min(128, Math.max(1, Math.floor(Number(process.env['MEM9_REUSE_BATCH_SIZE']) || 64)))
   for (let offset = 0; offset < todo.length;) {
-    const batch = todo.slice(offset, offset + pressure.batchSize(BATCH_SIZE))
+    const batch = todo.slice(offset, offset + window)
     offset += batch.length
     const vectorsByHash = new Map<string, number[]>()
 
@@ -520,24 +533,31 @@ async function embedProjectInternal(
     )]
     // A whole request failing must not cost the attribution of which chunks
     // failed, nor the chunks whose vector was found without the model.
-    let embedError = 'embedder returned no vector'
-    if (toEmbed.length > 0) {
+    const failures = new Map<string,string>()
+    for (let cursor = 0; cursor < toEmbed.length;) {
+      const part = toEmbed.slice(cursor, cursor + pressure.batchSize(BATCH_SIZE))
+      cursor += part.length
       try {
-        const vectors = await embedder.embedBatch(toEmbed.map(([, content]) => content))
-        toEmbed.forEach(([hash], i) => {
+        const vectors = await embedder.embedBatch(part.map(([, content]) => content))
+        part.forEach(([hash], i) => {
           const vector = vectors[i]
-          if (vector?.length) vectorsByHash.set(hash, vector)
+          if (vector?.length === vectorSize) {
+            vectorsByHash.set(hash, vector)
+            embedded++
+          }
         })
-        embedded += toEmbed.length
       } catch (err) {
-        embedError = String(err).slice(0, 100)
+        for (const [hash] of part) failures.set(hash, String(err).slice(0, 100))
+      }
+      if (BATCH_DELAY_MS > 0 && (cursor < toEmbed.length || offset < todo.length)) {
+        await new Promise<void>((resolve) => setTimeout(resolve, BATCH_DELAY_MS))
       }
     }
 
     const points = batch.flatMap((chunk) => {
       const vector = vectorsByHash.get(chunk.contentHash)
       if (!vector?.length) {
-        errors.push(`${chunk.filePath}#${chunk.chunkIndex}: ${embedError}`)
+        errors.push(`${chunk.filePath}#${chunk.chunkIndex}: ${failures.get(chunk.contentHash) ?? 'embedder returned no vector'}`)
         return []
       }
       return [{
@@ -574,9 +594,7 @@ async function embedProjectInternal(
     const progress = Math.round((offset / todo.length) * 100)
     onProgress?.(progress, unchanged + written, wanted.length)
 
-    if (BATCH_DELAY_MS > 0 && offset < todo.length) {
-      await new Promise<void>((r) => setTimeout(r, BATCH_DELAY_MS))
-    }
+    await yieldToEventLoop()
   }
 
   if (todo.length === 0) onProgress?.(100, unchanged, wanted.length)

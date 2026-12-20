@@ -1,3 +1,4 @@
+import { indexSlots } from '../lib/index-budget.js'
 import type { ChildProcess } from 'child_process';
 import { execFile, spawn } from 'child_process'
 import { randomUUID } from 'crypto'
@@ -403,9 +404,12 @@ async function drain(projectId: string, queue: ProjectQueue): Promise<void> {
   while ((job = queue.waiting.shift())) {
     queue.running = job
     try {
-      const row = db.prepare('SELECT status FROM index_jobs WHERE id = ?').get(job.jobId) as { status: string } | undefined
-      // Gone with its project, or cancelled while it waited.
-      if (row?.status === 'pending') await indexBranch(projectId, job.jobId, job.branch, job.force)
+      const current = job
+      await indexSlots.run(async () => {
+        // Check cancellation after admission, including time waiting behind other projects.
+        const row = db.prepare('SELECT status FROM index_jobs WHERE id = ?').get(current.jobId) as { status: string } | undefined
+        if (row?.status === 'pending') await indexBranch(projectId, current.jobId, current.branch, current.force)
+      })
     } catch (err) {
       logger.error(`[${job.jobId}] Index job crashed: ${err instanceof Error ? err.message : String(err)}`)
     } finally {

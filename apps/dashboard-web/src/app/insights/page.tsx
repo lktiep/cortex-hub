@@ -44,6 +44,7 @@ export default function Insights() {
         <section>
           <div className={s.row}><h2>Embedding pressure</h2><span>Hub-wide · last 15 min · up to 4,096 samples per process</span></div>
           <p>Observed models · {live.models.join(', ') || 'No recent calls'}　 Configured · {data.configured.join(', ') || '—'}</p>
+          {data.indexSlots && <p>Index workers · {data.indexSlots.active} / {data.indexSlots.limit} active · {data.indexSlots.waiting} other projects waiting</p>}
           <div className={s.metrics}>
             {Object.entries({'Active slots':live.inFlight+' / '+live.limit,'Queries waiting':live.waitingQueries,'Index batches waiting':live.waitingBackground,'Shared queries':live.joined,'Next batch size':live.batch}).map(([k,v])=><div key={k}>{k}<strong>{v}</strong></div>)}
           </div>

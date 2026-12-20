@@ -1,3 +1,4 @@
+import { indexSlots } from '../lib/index-budget.js'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { db } from '../db/client.js'
@@ -52,7 +53,7 @@ insightsRouter.get('/',c => {
   if (!id || !exists(id)) return c.json({error:'Unknown project'},404)
   const sources=db.prepare('SELECT observed,payload FROM efficiency_snapshots WHERE project_id=? AND observed>?')
     .all(id,Date.now()-90*86400000) as {observed:number;payload:string}[]
-  return c.json({ jobs:jobs(id), live:pressure.stats(), configured:embeddingModels(),
+  return c.json({ jobs:jobs(id), indexSlots:indexSlots.stats(), live:pressure.stats(), configured:embeddingModels(),
     synced:sources.length ? Math.max(...sources.map(s=>s.observed)) : null,
     rows:sources.flatMap(s=>JSON.parse(s.payload)) })
 })
