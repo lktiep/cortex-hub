@@ -1243,3 +1243,14 @@ describe('strict worker verification', () => {
     expect(msgOf(result).result.contextEvidence?.source).toBe('search');
   });
 });
+
+it('holds local work for review when the Unbound input budget is exhausted', async () => {
+  const h = harness(fakeEngine({ run: () => ({ exitCode: 1, budget: {
+    input: 12500, requests: 4, duplicates: 1, savedChars: 200, stopped: true,
+  } }) }).adapter);
+  const out = await run(makeTask({ testCommand: 'exit 1' }), h);
+  expect(out.kind).toBe('review');
+  expect(out).toMatchObject({ msg: { result: { summary: expect.stringContaining('Budget reached') } } });
+  expect(h.ghCalls).toEqual([]);
+  expect(existsSync(dirOf())).toBe(true);
+});

@@ -1,3 +1,5 @@
+import { PROMPT_LIMIT } from '../prompt.js';
+import { startBudget, narrowReads } from './unbound.js';
 import { RAW_MAX, SUMMARY_MAX, cliPlumbing, errorMessage, item, resultHead, tail, tailSummary } from './common.js';
 import type { CliAdapterOpts } from './common.js';
 import { parseResetsAt } from './quota.js';
@@ -118,8 +120,27 @@ export function createClaudeAdapter(opts: CliAdapterOpts = {}): EngineAdapter {
     return { args, stdin: i.prompt };
   };
 
+  const cli = cliPlumbing('claude', opts, buildArgs);
   return {
-    ...cliPlumbing('claude', opts, buildArgs),
+    ...cli,
+
+    async run(input) {
+      const env = opts.env ?? process.env;
+      const model = input.model ?? env.ANTHROPIC_MODEL ?? '';
+      const cap = env.CORTEX_UNBOUND_INPUT_BUDGET;
+      if (!cap || !/unbound/i.test(model)) return cli.run(input);
+      const budget = await startBudget(env.ANTHROPIC_BASE_URL ?? '', input.contextQuery ?? input.prompt, Number(cap));
+      try {
+        const scoped = cliPlumbing('claude', { ...opts, env: {
+          ...env, ANTHROPIC_BASE_URL: budget.url, NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1',
+        } }, buildArgs);
+        const prompt = input.prompt.length + narrowReads.length <= PROMPT_LIMIT ? input.prompt + narrowReads : input.prompt;
+        const output = await scoped.run({ ...input, prompt });
+        return { ...output, budget: budget.stats };
+      } finally {
+        budget.close();
+      }
+    },
 
     classify(exitCode, stdout, stderr): Classification {
       if (exitCode === 0) return { kind: 'ok' };

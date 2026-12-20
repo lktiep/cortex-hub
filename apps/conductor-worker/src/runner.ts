@@ -319,6 +319,7 @@ export async function runTask(
     let grouped = false;
     try {
       return await adapter.run({
+        contextQuery: [task.title, task.description, task.reviews.at(-1)?.feedback].join(' '),
         prompt,
         cwd: worktree,
         model: task.route.model,
@@ -403,6 +404,17 @@ export async function runTask(
 
     // 4. classify
     if (signal.aborted) return abortWithWip(worktree);
+    if (run.budget) {
+      const b = run.budget;
+      const note = `Cortex Unbound: ${b.input} input tokens in ${b.requests} requests, ${b.savedChars} context characters removed, ${b.duplicates} repeated reads omitted`;
+      activity.phase(note);
+      log('info', note);
+      if (b.stopped || (!b.requests && run.exitCode === 0)) {
+        keepWorktree = true;
+        const reason = b.stopped ? 'Budget reached' : 'No measured Unbound requests';
+        return complete('review', { summary: note + '. ' + reason + '. Worktree retained locally. No tests or final push.' });
+      }
+    }
     if (run.timedOut) {
       return failWithWip(worktree, 'engine timeout', `engine timed out after ${minutes(deps.engineTimeoutMs)} min`);
     }

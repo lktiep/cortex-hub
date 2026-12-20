@@ -161,3 +161,19 @@ describe('claude binary and models', () => {
     expect(lines[0]).toContain('--model m-1');
   });
 });
+
+it.skipIf(process.platform === 'win32')('scopes the local budget to Unbound and closes the listener', async () => {
+  const file = path.join(dir, 'echo-endpoint');
+  writeFileSync(file, `#!${process.execPath}\nprocess.stdin.resume().on('end',()=>console.log(process.env.ANTHROPIC_BASE_URL));`);
+  chmodSync(file, 0o755);
+  const env = { ...process.env, ANTHROPIC_BASE_URL: 'http://127.0.0.1:18933', CORTEX_UNBOUND_INPUT_BUDGET: '10000' };
+  const adapter = createClaudeAdapter({ bin: file, env });
+  const run = (model: string) => adapter.run({
+    prompt: 'check', cwd: dir, model, effort: null, signal: new AbortController().signal,
+    timeoutMs: 20_000, onLine: () => undefined,
+  });
+  const local = await run('local/qwen4-unbound8-clone');
+  expect(local.stdout.trim()).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/[a-f0-9]{48}$/);
+  await expect(fetch(local.stdout.trim())).rejects.toThrow();
+  expect((await run('sonnet')).stdout.trim()).toBe(env.ANTHROPIC_BASE_URL);
+});

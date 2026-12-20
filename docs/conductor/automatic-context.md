@@ -97,3 +97,22 @@ The worker inspects the **whole task branch** against its merge base on every at
 4. Each revision needs new evidence and new approval. The reviewer sees the incremental diff while the worker still runs the configured tests and checks the entire task scope. The Hub cannot prove what a human or model actually read.
 
 The API exposes a plan and enforces votes. The lead or a client integration launches reviewers. The Hub does not store the source diff or automatically run external CLIs.
+
+## Local Unbound input budget
+
+The Claude CLI adapter can compact tool results before an Unbound model sees them. Configure the **worker process** for a local Splash instance that supports both Anthropic Messages and the Messages token counter. Example values for the benchmark machine follow.
+
+```sh
+export ANTHROPIC_BASE_URL=http://127.0.0.1:18933
+export CORTEX_UNBOUND_INPUT_BUDGET=360000
+```
+
+Select an Unbound model explicitly in the route or set ANTHROPIC_MODEL for a dedicated worker. Keep the existing local authentication and model configuration. Omit CORTEX_UNBOUND_INPUT_BUDGET to disable this behavior. Each enabled run creates a short-lived listener on a random IPv4 loopback port with a random URL prefix. It accepts only Messages and count requests for Unbound and forwards them to the configured loopback origin. It never writes prompts or tool payloads to a cache on disk. The CLI, worker transcript and Splash retain their own normal logging behavior.
+
+- The ceiling applies to the sum of input tokens estimated by the upstream counter before each generation, including repeated history. It resets for each engine attempt. It excludes generated tokens, reviewers and other processes. The counter may differ from the final usage reported by the CLI.
+- Large numbered Read results become a short symbol index and ranked line excerpts. Recognition uses common declaration patterns and lexical overlap. Explicit offset and limit reads recover missing lines. This is a heuristic and gaps can omit relevant checks.
+- An identical Read of the same path and range within a mutation-free section is represented once in visible history. Any potentially mutating tool starts a fresh section. The CLI still performs its own filesystem reads and edit checks.
+- Grep, Glob, shell and edit results are shortened. Compaction keeps stable prefixes and retires older batches around a 48,000-character target. Instructions, tool calls, mixed media, unknown tool types and signed reasoning are left untouched. The token ceiling still applies to them.
+- If the next request would exceed the ceiling, the adapter rejects it. The runner retains the local worktree and requests review before the normal test and push steps. Inspect incomplete changes and the activity summary before resuming. A cap limits spend and cannot ensure a completed task.
+
+For comparisons, record total, cache reads, output, requests, elapsed time, completion and independent checks. The character savings and duplicate metrics are cumulative over forwarded requests. Repeated history may contribute to them many times.

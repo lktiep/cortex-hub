@@ -6,6 +6,7 @@ export type Classification =
   | { kind: 'error'; message: string };
 
 export interface RunInput {
+  contextQuery?: string;
   prompt: string;
   cwd: string;
   model: string | null;
@@ -23,6 +24,7 @@ export interface RunInput {
 }
 
 export interface RunOutput {
+  budget?: { input: number; requests: number; duplicates: number; savedChars: number; stopped: boolean };
   exitCode: number | null;
   stdout: string;
   stderr: string;
