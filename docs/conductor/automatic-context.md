@@ -75,3 +75,25 @@ For a trial on a new work task, set these values in the task's context at creati
 4. Each reviewer calls `cortex_task_review({taskId, verdict: "approve", reviewedCommit})` with the full inspected commit ID. The first vote leaves the task in review. Both designated owners must approve the same attempt and receipt. A duplicate vote counts once. Reject with actionable feedback to request rework. The dashboard retains manual override. Configure reviewers at creation. The lead is responsible for routing the review to those identities.
 
 Upgrade the worker, Hub API and MCP together. These settings do not change standalone CLIs or start new background agents.
+
+## Risk routing and incremental reviews
+
+Use this context on a new work task with a configured test command. Put the primary key owner first. The owner names below are examples.
+
+```json
+{
+  "contextPolicy": "required",
+  "adaptiveContext": true,
+  "reviewPolicy": "risk",
+  "independentReviewers": ["codex-review", "claude-review"]
+}
+```
+
+The worker inspects the **whole task branch** against its merge base on every attempt. The risk policy implies required context. It keeps two reviewers unless a verified patch changes at most 80 lines across at most three existing UI components, styles or Markdown documents in the supported directories. Mode changes, detected sensitive operations, server code, missing metadata and unknown formats keep two reviewers. The first owner handles eligible small patches alone. The classifier uses path and diff heuristics. Keep the original paired policy for sensitive projects by omitting reviewPolicy. API key owners identify reviewers, independent of which CLI they use. A manual dashboard override remains available.
+
+1. Get the review plan from `cortex_task_status({taskId, compact: true})`. The lead routes work to the listed owners. Each reviewer requests the packet with their own key. The packet carries the tested commit, and only returning reviewers with a recorded checkpoint receive a comparison command.
+2. For a first review inspect the full task diff. For a follow-up run `cw review-diff <previous-commit> <tested-commit>` in a local clone with both commits. The command accepts full hashes, checks ancestry, and prints a unified patch with three context lines. It refuses an incomplete, binary, empty or rewritten range. Fetch missing history or explicitly start a full review. Never treat a failed comparison as approval.
+3. Include `reviewedCommit` in both approval and rejection requests via `cortex_task_review`. A rejection should include concrete feedback. Only a review of the current tested commit creates a checkpoint. An older checkpoint can span multiple attempts. Checkpoints are per owner and task branch. A new reviewer starts with the full diff.
+4. Each revision needs new evidence and new approval. The reviewer sees the incremental diff while the worker still runs the configured tests and checks the entire task scope. The Hub cannot prove what a human or model actually read.
+
+The API exposes a plan and enforces votes. The lead or a client integration launches reviewers. The Hub does not store the source diff or automatically run external CLIs.

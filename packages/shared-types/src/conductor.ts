@@ -13,6 +13,7 @@ export interface TaskHandoff { branch: string; commit: string | null; note: stri
 export type TaskRisk = string | { text: string; files?: string[] }
 /** `artifactUrl` and `risks` are kept as knowledge linked to the task's files once it completes. */
 export interface ContextEvidence {
+  risk?: string
   taskId: string; attempt: number; commit: string; source: 'assigned' | 'search'
   paths: string[]; testsPassed: boolean
 }

@@ -358,6 +358,7 @@ export function registerTaskTools(server: McpServer, env: Env, canSearch = false
             accepted_at?: string; completed_at?: string; parent_task_id?: string
             depends_on?: string; context?: string; result?: string
           }
+          reviewPlan?: { reviewers: string[]; risk: string; previous?: string; commit: string }
           subtasks?: Array<{ id: string; title: string; status: string; assigned_to_agent?: string }>
           logs?: Array<{ action: string; agent_id: string | null; message: string | null; created_at: string }>
         }
@@ -366,6 +367,11 @@ export function registerTaskTools(server: McpServer, env: Env, canSearch = false
         if (compact) {
           const packet: Record<string, unknown> = {
             id: task.id, title: task.title.slice(0, 240), status: task.status, goal: task.description?.slice(0, 700),
+          }
+          if (data.reviewPlan) {
+            const plan = data.reviewPlan
+            packet.reviewPlan = plan
+            if (plan.previous) packet.reviewCommand = 'cw review-diff ' + plan.previous + ' ' + plan.commit
           }
           if (task.result) {
             try {

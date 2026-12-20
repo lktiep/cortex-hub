@@ -207,6 +207,7 @@ function helpText(): string {
   return [
     `cortex-worker ${WORKER_VERSION} (protocol ${CONDUCTOR_PROTOCOL_VERSION})`,
     '',
+    'cw review-diff <previous-commit> <tested-commit>    Print only the new patch',
     'Usage: cw <command> [agent] [options]    (cw is the shortcut for cortex-worker)',
     '  [agent] is an agent name, or its number in `cw ls`',
     '',
@@ -572,6 +573,16 @@ export interface MainOptions extends StartOptions {
 }
 
 export async function main(argv: string[], opts: MainOptions = {}): Promise<number> {
+  if (argv[0] === 'review-diff') {
+    try {
+      const { reviewDiff } = await import('./review-diff.js');
+      process.stdout.write(await reviewDiff(process.cwd(), argv[1] ?? '', argv[2] ?? ''));
+      return 0;
+    } catch (err) {
+      console.error(String(err));
+      return 1;
+    }
+  }
   const args = parseCli(argv);
   if ('error' in args) {
     console.error(args.error);

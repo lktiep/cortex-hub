@@ -9,7 +9,7 @@ import { dispatch, pickForPull, projectOrgs, servesProject } from '../conductor/
 import { normalizeFiles } from '../conductor/files.js'
 import { grantTaskCondition, taskInGrant } from '../conductor/grant.js'
 import {
-  acceptTask, cancelTask, completeTask, onCompleted, recordProgress, rerouteTask, reviewTask, revokeTask, type Outcome,
+  acceptTask, cancelTask, completeTask, onCompleted, recordProgress, rerouteTask, reviewPlan, reviewTask, revokeTask, type Outcome,
 } from '../conductor/lifecycle.js'
 import { getByAgent } from '../conductor/registry.js'
 import {
@@ -481,6 +481,7 @@ conductorRouter.get('/:id', (c) => {
       task,
       subtasks: subtasks.length > 0 ? subtasks : undefined,
       logs: logs.reverse(),
+      reviewPlan: reviewPlan(task, headerOwner(c)),
     })
   } catch (error) {
     return c.json({ error: String(error) }, 500)
@@ -815,7 +816,7 @@ conductorRouter.put('/:id', async (c) => {
     if (taskContext(existing).contextPolicy === 'required' && context && 'contextPolicy' in context && context.contextPolicy !== 'required') {
       return c.json({ error: 'required context cannot be downgraded' }, 409)
     }
-    if (context && typeof context === 'object' && ('lastFailure' in context || 'independentReviewers' in context)) {
+    if (context && typeof context === 'object' && ('lastFailure' in context || 'independentReviewers' in context || 'reviewPolicy' in context)) {
       return c.json({ error: 'retry memory and reviewer policy cannot be edited' }, 409)
     }
 

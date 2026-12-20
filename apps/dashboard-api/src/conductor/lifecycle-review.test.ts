@@ -7,7 +7,7 @@ let testDb: Database.Database
 vi.mock('../db/client.js', () => ({ get db() { return testDb } }))
 
 import { dispatch } from './dispatcher.js'
-import { cancelTask, completeTask, onCompleted, reviewTask } from './lifecycle.js'
+import { cancelTask, completeTask, onCompleted, reviewPlan, reviewTask } from './lifecycle.js'
 import { addConnection, resetRegistry, updateConnection } from './registry.js'
 import { isoSeconds, type TaskRow } from './rows.js'
 
@@ -508,6 +508,41 @@ describe('required context evidence', () => {
       expect(reviewTask('t', { verdict: 'approve' }, 'mcp')).toMatchObject({ status: 409 })
       expect(row('t').status).toBe('review')
     })
+
+  it('reduces a verified small UI review to the primary owner and remembers only their own checkpoint', () => {
+    const path = 'packages/client/src/ui/Search.tsx'
+    const context = { contextPolicy: 'required', reviewPolicy: 'risk', independentReviewers: ['codex', 'claude'] }
+    testDb.prepare('UPDATE conductor_tasks SET context = ?, files = ? WHERE id = ?')
+      .run(JSON.stringify(context), JSON.stringify([path]), 't')
+    const evidence = { ...proof, paths: [path], risk: 'small-ui-or-docs' }
+    completeTask('t', 'w1', 'completed', { ...result, contextEvidence: evidence }, 1)
+    expect(reviewPlan(row('t'), 'codex')?.reviewers).toEqual(['codex'])
+    expect(reviewTask('t', { verdict: 'reject', by: 'claude', feedback: 'wrong reviewer', reviewedCommit: commit }, 'mcp')).toMatchObject({ status: 403 })
+    expect(reviewTask('t', { verdict: 'reject', by: 'codex', feedback: 'stale', reviewedCommit: 'b'.repeat(40) }, 'mcp')).toMatchObject({ status: 409 })
+    expect(reviewTask('t', { verdict: 'reject', by: 'codex', feedback: 'fix selection', reviewedCommit: commit }, 'mcp').ok).toBe(true)
+    testDb.prepare("UPDATE conductor_tasks SET status = 'in_progress', attempt = 2, assigned_to_agent = 'w1' WHERE id = 't'").run()
+    const next = 'b'.repeat(40)
+    completeTask('t', 'w1', 'completed', { ...result, commit: next, contextEvidence: { ...evidence, attempt: 2, commit: next } }, 2)
+    expect(reviewPlan(row('t'), 'codex')?.previous).toBe(commit)
+    expect(reviewPlan(row('t'), 'claude')?.previous).toBeUndefined()
+    expect(reviewTask('t', { verdict: 'approve', by: 'codex', reviewedCommit: next }, 'mcp').ok).toBe(true)
+    expect(row('t').status).toBe('completed')
+  })
+
+  it('holds risk tasks without a configured reviewer pool even if contextPolicy was omitted', () => {
+    testDb.prepare('UPDATE conductor_tasks SET context = ? WHERE id = ?')
+      .run(JSON.stringify({ reviewPolicy: 'risk' }), 't')
+    completeTask('t', 'w1', 'completed', result, 1)
+    expect(row('t').status).toBe('review')
+    expect(reviewTask('t', { verdict: 'approve', by: 'lead', reviewedCommit: commit }, 'mcp')).toMatchObject({ status: 409 })
+  })
+
+  it('keeps two reviewers when the risk evidence is missing or the path is outside UI', () => {
+    testDb.prepare('UPDATE conductor_tasks SET context = ? WHERE id = ?')
+      .run(JSON.stringify({ contextPolicy: 'required', reviewPolicy: 'risk', independentReviewers: ['codex', 'claude'] }), 't')
+    completeTask('t', 'w1', 'completed', result, 1)
+    expect(reviewPlan(row('t'))?.reviewers).toHaveLength(2)
+  })
 
   it('requires two distinct votes on the same verified attempt', () => {
     testDb.prepare('UPDATE conductor_tasks SET context = ? WHERE id = ?')

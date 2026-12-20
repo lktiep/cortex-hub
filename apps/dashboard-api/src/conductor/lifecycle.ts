@@ -433,7 +433,9 @@ function contextReceipt(task: TaskRow, result: TaskResult | null): string | null
   if (proof.paths.some(p => typeof p !== 'string' || !p || p.length > 240 ||
       p.split('/').some(part => !part || part === '.' || part === '..') ||
       (files.length && !files.includes(p)))) return null
-  return JSON.stringify([task.attempt, result.commit, proof.source, proof.paths])
+  const fields: unknown[] = [task.attempt, result.commit, proof.source, proof.paths]
+  if (taskContext(task).reviewPolicy === 'risk') fields.push(proof.risk ?? 'unknown')
+  return JSON.stringify(fields)
 }
 
 function hasContextReceipt(task: TaskRow): boolean {
@@ -441,6 +443,31 @@ function hasContextReceipt(task: TaskRow): boolean {
   return receipt !== null && !!db.prepare(
     "SELECT 1 FROM conductor_task_logs WHERE task_id = ? AND agent_id = ? AND action = 'context_checked' AND message = ? LIMIT 1"
   ).get(task.id, task.assigned_to_agent, receipt)
+}
+
+// An old worker (no risk evidence) and any uncertainty keep both reviewers.
+export function reviewPlan(task: TaskRow, reviewer?: string) {
+  const context = taskContext(task)
+  const pair = context.independentReviewers
+  if (task.status !== 'review' || context.contextPolicy !== 'required' || !Array.isArray(pair) ||
+      pair.length !== 2 || typeof pair[0] !== 'string' || typeof pair[1] !== 'string' ||
+      pair.some(p => !p.trim() || p === task.assigned_to_agent) || pair[0] === pair[1] || !hasContextReceipt(task)) return
+  const proof = parseJson<TaskResult | null>(task.result, null)?.contextEvidence
+  if (!proof) return
+  const single = context.reviewPolicy === 'risk' && proof.risk === 'small-ui-or-docs' &&
+    proof.paths.length <= 3 && proof.paths.every(p => !/auth|permission|billing|wallet|checkout|payment|secret|security/i.test(p) && /^(?:docs\/[\w./-]+\.md|(?:packages\/client|apps\/dashboard-web)\/src\/(?:ui|components)\/[\w./-]+\.(?:css|tsx))$/.test(p))
+  const reviewers: string[] = single ? [pair[0]] : [pair[0], pair[1]]
+  let previous: string | undefined
+  if (reviewer && reviewers.includes(reviewer)) {
+    const row = db.prepare(
+      "SELECT message FROM conductor_task_logs WHERE task_id = ? AND agent_id = ? AND action = 'review_checkpoint' ORDER BY id DESC LIMIT 1",
+    ).get(task.id, reviewer) as { message: string } | undefined
+    const checkpoint = parseJson<unknown>(row?.message ?? null, null)
+    if (Array.isArray(checkpoint) && checkpoint[0] < task.attempt &&
+        typeof checkpoint[1] === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(checkpoint[1]) &&
+        checkpoint[1] !== proof.commit && checkpoint[2] === task.branch) previous = checkpoint[1]
+  }
+  return { reviewers, risk: proof.risk ?? 'unknown', commit: proof.commit, previous }
 }
 
 /**
@@ -769,20 +796,24 @@ export function reviewTask(taskId: string, req: ReviewRequest, via: 'mcp' | 'das
           return refused({ ok: false, status: 409, error: 'Missing worker scope and test evidence for this attempt. Rework or review manually in the dashboard.' })
         }
         const pair = taskContext(task).independentReviewers
-        if (pair !== undefined) {
+        if (pair !== undefined || taskContext(task).reviewPolicy === 'risk') {
           if (!Array.isArray(pair) || pair.length !== 2 || new Set(pair).size !== 2 ||
               pair.some(name => typeof name !== 'string' || !name.trim() || name === task.assigned_to_agent)) {
             return refused({ ok: false, status: 409, error: 'Two distinct non-worker reviewers are required' })
           }
-          if (!pair.includes(by)) return refused({ ok: false, status: 403, error: 'Not a designated reviewer' })
+          const plan = reviewPlan(task, by)
+          if (!plan?.reviewers.includes(by)) return refused({ ok: false, status: 403, error: 'Not a designated reviewer' })
           const reviewed = parseJson<TaskResult | null>(task.result, null)
           if (!reviewed || reviewed.commit !== req.reviewedCommit) {
             return refused({ ok: false, status: 409, error: 'Supply the current tested commit as reviewedCommit' })
           }
           const receipt = contextReceipt(task, reviewed)
           const voted = db.prepare("SELECT 1 FROM conductor_task_logs WHERE task_id = ? AND agent_id = ? AND action = 'context_vote' AND message = ?")
-          if (!voted.get(task.id, by, receipt)) logTask(task.id, by, 'context_vote', receipt ?? '')
-          if (!pair.every(name => voted.get(task.id, name, receipt))) {
+          if (!voted.get(task.id, by, receipt)) {
+            logTask(task.id, by, 'context_vote', receipt ?? '')
+            logTask(task.id, by, 'review_checkpoint', JSON.stringify([task.attempt, plan.commit, task.branch]))
+          }
+          if (!plan.reviewers.every(name => voted.get(task.id, name, receipt))) {
             return { outcome: { ok: true, task }, worker: null }
           }
         }
@@ -808,6 +839,14 @@ export function reviewTask(taskId: string, req: ReviewRequest, via: 'mcp' | 'das
 
     const feedback = req.feedback ?? ''
     if (task.kind === 'work') {
+      const plan = via === 'mcp' ? reviewPlan(task, by) : undefined
+      if (plan && taskContext(task).reviewPolicy === 'risk') {
+        if (!plan.reviewers.includes(by)) return refused({ ok: false, status: 403, error: 'Not a designated reviewer' })
+        if (req.reviewedCommit !== plan.commit) return refused({ ok: false, status: 409, error: 'Reject only the current tested commit' })
+      }
+      if (plan && plan.reviewers.includes(by) && req.reviewedCommit === plan.commit) {
+        logTask(task.id, by, 'review_checkpoint', JSON.stringify([task.attempt, plan.commit, task.branch]))
+      }
       rejectWork(task, by, feedback, now)
       return { outcome: { ok: true, task: current(taskId) }, worker: null }
     }

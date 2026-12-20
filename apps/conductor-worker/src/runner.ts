@@ -5,6 +5,7 @@ import type {
   TaskQuotaExhaustedMsg,
   TaskResult,
 } from '@cortex/shared-types';
+import { patchRisk } from './review-diff.js';
 import { failureTests, retryContext, retryRecord } from './retry-context.js';
 import { auditPatch, prepareBrief, type Brief, type Lookup } from './auto-context.js';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -480,6 +481,9 @@ export async function runTask(
         }
         evidence = {
           taskId: task.id, attempt: task.attempt, commit, paths: audit.changed, testsPassed: true,
+          ...(task.context['reviewPolicy'] === 'risk' ? {
+            risk: await patchRisk(worktree, 'origin/' + task.baseBranch, commit, audit.changed),
+          } : {}),
           source: brief.source === 'assigned' ? 'assigned' : 'search',
         };
       }

@@ -307,7 +307,7 @@ tasksRouter.patch('/:id', async (c) => {
       && (contextPatch as Record<string, unknown>).contextPolicy !== 'required') {
       return c.json({ error: 'required context cannot be downgraded' }, 409)
     }
-    if (contextPatch && typeof contextPatch === 'object' && ('lastFailure' in contextPatch || 'independentReviewers' in contextPatch)) {
+    if (contextPatch && typeof contextPatch === 'object' && ('lastFailure' in contextPatch || 'independentReviewers' in contextPatch || 'reviewPolicy' in contextPatch)) {
       return c.json({ error: 'retry memory and reviewer policy cannot be edited' }, 409)
     }
     const owned = merging ? LIFECYCLE_CONTEXT_KEYS.filter((k) => k in (contextPatch as object)) : []
