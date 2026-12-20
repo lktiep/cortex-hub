@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { db } from '../db/client.js'
-import { createEmbedGate, laneOf } from '../lib/embed-gate.js'
+import { pressure } from '../lib/embedding-pressure.js'
+import { laneOf } from '../lib/embed-gate.js'
 import type { EmbedLane } from '../lib/embed-gate.js'
 import { EMBED_PRIORITY_HEADER } from '@cortex/shared-mem9'
 import {
@@ -401,8 +402,7 @@ async function chatViaOpenAI(
  * Two by default, because one request already saturates a CPU-only ollama.
  * Raise EMBED_MAX_CONCURRENCY for a provider that fans out server-side.
  */
-const EMBED_CONCURRENCY = Math.max(1, Number(process.env['EMBED_MAX_CONCURRENCY']) || 2)
-const embedGate = createEmbedGate(EMBED_CONCURRENCY)
+
 
 /**
  * Embed every text on one slot, one request where the provider allows it.
@@ -420,11 +420,11 @@ async function embedAll(
 
   if (texts.length > 1) {
     try {
-      const batch = await embedGate.run(() =>
+      const batch = await pressure.run(() =>
         gemini
           ? embedBatchViaGemini(texts, slot.apiKey, slot.model, slot.apiBase)
           : embedBatchViaOpenAI(texts, slot.apiKey, slot.model, slot.apiBase),
-        lane,
+        lane, slot.model,
       )
 
       const complete =
@@ -448,11 +448,11 @@ async function embedAll(
 
   const results = await Promise.all(
     texts.map((text) =>
-      embedGate.run(() =>
+      pressure.run(() =>
         gemini
           ? embedViaGemini(text, slot.apiKey, slot.model, slot.apiBase)
           : embedViaOpenAI(text, slot.apiKey, slot.model, slot.apiBase),
-        lane,
+        lane, slot.model,
       )
     )
   )
@@ -506,7 +506,10 @@ llmRouter.post('/v1/embeddings', async (c) => {
   for (const slot of orderedChain) {
     for (let attempt = 0; attempt <= 2; attempt++) {
       try {
-        const result = await embedAll(inputs, slot, lane)
+        const compute = () => embedAll(inputs, slot, lane)
+        const result = lane === 'query' && inputs.length === 1
+          ? await pressure.share([projectId ?? '', slot.accountId, slot.apiBase, slot.type, slot.model, slot.apiKey, ...inputs], compute)
+          : await compute()
 
         logUsage({
           agentId,
@@ -854,3 +857,7 @@ llmRouter.post('/providers/:id/disconnect', async (c) => {
     message: `Provider ${providerId} disconnected. Re-authenticate to reconnect.`,
   })
 })
+
+export function embeddingModels() {
+  return [...new Set(resolveChain('embedding').map(slot => slot.model))]
+}

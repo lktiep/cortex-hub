@@ -15,6 +15,7 @@ import { intelRouter } from './routes/intel.js'
 import { qualityRouter, sessionsRouter } from './routes/quality.js'
 import { orgsRouter, projectsRouter } from './routes/organizations.js'
 import { indexingRouter } from './routes/indexing.js'
+import { insightsRouter } from "./routes/insights.js"
 import { usageRouter } from './routes/usage.js'
 import { mem9ProxyRouter } from './routes/mem9-proxy.js'
 import { statsRouter as metricsRouter } from './routes/stats.js'
@@ -238,6 +239,7 @@ app.route('/api/sessions', sessionsRouter)
 app.route('/api/orgs', orgsRouter)
 app.route('/api/projects', projectsRouter)
 app.route('/api/projects', indexingRouter)
+app.route("/api/insights", insightsRouter)
 app.route('/api/usage', usageRouter)
 app.route('/api/system', systemRouter)
 app.route('/api/metrics', metricsRouter)

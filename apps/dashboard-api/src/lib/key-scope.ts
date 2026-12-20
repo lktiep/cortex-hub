@@ -31,6 +31,7 @@ import {
 
 /** The routes a bound key may call, by method. */
 const BOUND_KEY_ROUTES: Array<[method: string, path: RegExp]> = [
+  ["POST", /^\/api\/insights$/],
   ['GET', /^\/api\/intel\/(repos|health)$/],
   ['POST', /^\/api\/intel\/(search|code-search|context|impact|cypher|grep|detect-changes|file-content)$/],
   ['POST', /^\/api\/knowledge(\/search|\/file-notes|\/track-feedback)?$/],

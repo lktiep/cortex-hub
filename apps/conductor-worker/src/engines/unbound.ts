@@ -11,7 +11,7 @@ export async function startBudget(endpoint: string, query: string, maxInput = 36
     origin.username || origin.password || origin.search || origin.hash) throw new Error('Expected local Splash HTTP origin');
   if (!Number.isSafeInteger(maxInput) || maxInput < 1) throw new Error('Invalid input budget');
   const secret = '/' + randomBytes(24).toString('hex');
-  const stats = { input: 0, requests: 0, duplicates: 0, savedChars: 0, stopped: false };
+  const stats = { input: 0, requests: 0, peakRedirects: 0, duplicates: 0, savedChars: 0, stopped: false };
   const server = createServer(async (req, res) => {
     const fail = (code: number, message: string) => {
       if (res.headersSent) return res.destroy();
@@ -55,6 +55,7 @@ export async function startBudget(endpoint: string, query: string, maxInput = 36
         return fail(400, 'Cortex input budget reached. Request review.');
       }
       stats.requests++;
+      stats.peakRedirects = Math.max(stats.peakRedirects, saving.redirects);
       stats.input += usage.input_tokens;
       stats.duplicates += saving.duplicates;
       stats.savedChars += saving.before - saving.after;

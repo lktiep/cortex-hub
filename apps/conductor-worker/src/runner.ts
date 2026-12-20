@@ -406,7 +406,7 @@ export async function runTask(
     if (signal.aborted) return abortWithWip(worktree);
     if (run.budget) {
       const b = run.budget;
-      const note = `Cortex Unbound: ${b.input} input tokens in ${b.requests} requests, ${b.savedChars} context characters removed, ${b.duplicates} repeated reads omitted`;
+      const note = `Cortex Unbound: ${b.input} input tokens in ${b.requests} requests, ${b.savedChars} net context characters saved, ${b.duplicates} repeated reads omitted, ${b.peakRedirects ?? 0} peak search reminders`;
       activity.phase(note);
       log('info', note);
       if (b.stopped || (!b.requests && run.exitCode === 0)) {

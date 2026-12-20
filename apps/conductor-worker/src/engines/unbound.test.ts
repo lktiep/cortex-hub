@@ -98,3 +98,28 @@ it('retains an identical prefix before a batch eviction and can reread evicted d
   compactHistory(reread, 'task', 6000);
   expect(JSON.stringify(reread.messages[5])).toContain('a'.repeat(5000));
 });
+
+it('narrows repeated discovery without changing tools, explicit reads or prefix history', () => {
+  const messages = Array.from({length:6}, (_,i) => pair(String(i), 'x'.repeat(7000)+i)).flat();
+  const before = structuredClone(messages);
+  const body = { messages };
+  const stats = compactHistory(body, 'lookup');
+  expect(stats.redirects).toBe(1);
+  expect(JSON.stringify(messages.at(-1))).toContain('6 lookups');
+  expect(JSON.stringify(messages.at(-1)).length).toBeLessThan(4000);
+  const next = { messages: [...structuredClone(before), ...pair('edit','done','Edit'), ...pair('new','y'.repeat(5000))] };
+  compactHistory(next, 'lookup');
+  expect(next.messages.slice(0,messages.length)).toEqual(messages);
+  expect(JSON.stringify(next.messages.at(-1))).toContain('y'.repeat(5000));
+  const focused = structuredClone(before);
+  Object.assign(focused[10]?.content[0] ?? {}, { input: {file_path: "test.ts", limit:40} });
+  compactHistory({messages:focused}, 'lookup');
+  expect(JSON.stringify(focused.at(-1)).length).toBeGreaterThan(5000);
+});
+
+it('leaves short distinct exploration unchanged', () => {
+  const messages = Array.from({length:8}, (_,i) => pair(String(i), 'result', 'Grep')).flat();
+  const before = structuredClone(messages);
+  expect(compactHistory({messages}, 'query').redirects).toBe(0);
+  expect(messages).toEqual(before);
+});

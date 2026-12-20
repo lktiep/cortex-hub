@@ -721,6 +721,7 @@ async function indexBranch(projectId: string, jobId: string, branch: string, for
 }
 
 async function embedAndBuildDocs(projectId: string, jobId: string, branch: string, repoDir: string): Promise<void> {
+  const embedStart = performance.now()
   updateJob(jobId, { mem9_status: 'embedding' })
   appendLog(jobId, '🧠 Starting mem9 embedding...')
 
@@ -734,7 +735,7 @@ async function embedAndBuildDocs(projectId: string, jobId: string, branch: strin
       jobId,
       `${result.status === 'done' ? '✅' : '⚠️'} mem9 ${result.status}: ${result.chunks} chunks — ` +
         `${result.embedded ?? 0} embedded, ${result.reused ?? 0} reused, ` +
-        `${result.unchanged ?? 0} unchanged, ${result.removed ?? 0} removed`,
+        `${result.unchanged ?? 0} unchanged, ${result.removed ?? 0} removed in ${Math.round(performance.now() - embedStart)} ms`,
     )
     if (result.errors.length > 0) {
       appendLog(jobId, `⚠️ mem9 errors: ${result.errors.slice(0, 3).join('; ')}`)

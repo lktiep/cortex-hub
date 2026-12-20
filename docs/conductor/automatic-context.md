@@ -116,3 +116,5 @@ Select an Unbound model explicitly in the route or set ANTHROPIC_MODEL for a ded
 - If the next request would exceed the ceiling, the adapter rejects it. The runner retains the local worktree and requests review before the normal test and push steps. Inspect incomplete changes and the activity summary before resuming. A cap limits spend and cannot ensure a completed task.
 
 For comparisons, record total, cache reads, output, requests, elapsed time, completion and independent checks. The character savings and duplicate metrics are cumulative over forwarded requests. Repeated history may contribute to them many times.
+
+In budgeted Unbound runs, six consecutive lookups with three reads of one file, or ten consecutive lookups across files, trigger a reminder to reuse evidence. Broad results shrink while focused reads of up to 80 lines keep the usual limit. Any potentially mutating tool resets the streak. Replaying a request reconstructs the same reminders. This is an advisory heuristic. It never grants an edit, removes a tool or increases the ceiling. The peak counts reminders visible in a single request history, not completed fixes.

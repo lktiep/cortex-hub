@@ -56,7 +56,7 @@ export function compactHistory(body: RecordValue, query: string, allowance = 480
   const calls = new Map<string, { name: string; input: RecordValue; epoch: number }>();
   const entries: Entry[] = [];
   let epoch = 0;
-  const stats = { results: 0, duplicates: 0, before: 0, after: 0 };
+  const stats = { redirects: 0, results: 0, duplicates: 0, before: 0, after: 0 };
   for (const msg of Array.isArray(body.messages) ? body.messages : []) {
     if (!record(msg) || !Array.isArray(msg.content)) continue;
     for (const block of msg.content) {
@@ -81,10 +81,22 @@ export function compactHistory(body: RecordValue, query: string, allowance = 480
   const omitted = '[Cortex: old tool output omitted. Request a narrow range if needed.]';
   let used = 0;
   let first = 0;
+  // Recompute from each request so token counts, replays and prefix caching agree.
+  let phase = -1;
+  let reads = 0;
+  const visits = new Map<string, number>();
   const prepared = entries.map(({ block, name, input, text, epoch }) => {
     const key = name === 'Read' && typeof input.file_path === 'string'
       ? JSON.stringify([epoch, input.file_path, input.offset, input.limit, text]) : '';
-    const cap = Math.min(allowance, name === 'Read' ? 5600 : name === 'Grep' ? 2400 : name === 'Bash' ? 3200 : 1300);
+    if (phase !== epoch) { phase = epoch; reads = 0; visits.clear(); }
+    const lookup = ['Read', 'Grep', 'Glob'].includes(name);
+    if (lookup) reads++;
+    if (name === 'Read' && typeof input.file_path === 'string') {
+      visits.set(input.file_path, (visits.get(input.file_path) ?? 0) + 1);
+    }
+    const stalled = lookup && reads >= 6 && (reads >= 10 || [...visits.values()].some(n => n >= 3));
+    const narrow = name === 'Read' && typeof input.limit === 'number' && input.limit <= 80;
+    const cap = Math.min(allowance, stalled && !narrow ? (name === 'Read' ? 3400 : 900) : Infinity, name === 'Read' ? 5600 : name === 'Grep' ? 2400 : name === 'Bash' ? 3200 : 1300);
     const excerpt = name === 'Read' ? focusRead(text, query, cap) : clipped(text, cap);
     if (used + (key && active.has(key) ? 48 : excerpt.length) > allowance) {
       const target = Math.min(allowance / 2, allowance - excerpt.length);
@@ -100,7 +112,12 @@ export function compactHistory(body: RecordValue, query: string, allowance = 480
     // explicit omission if its original was retired in a subsequent batch.
     const duplicate = !!key && active.has(key);
     if (!duplicate && key) active.add(key);
-    const value = duplicate ? '[Cortex: identical Read already shown above]' : excerpt;
+    let value = duplicate ? '[Cortex: identical Read already shown above]' : excerpt;
+    if (stalled && (reads === 6 || reads % 5 === 0)) {
+      stats.redirects++;
+      value += '\n[Cortex: ' + reads + ' lookups without a change. Reuse evidence above. Avoid more broad searches. ' +
+        'If an edit was requested and verified, apply the smallest safe change now. Otherwise identify the missing evidence and read only that range. Respect read-only tasks.]';
+    }
     window.push({ key: duplicate ? '' : key, size: value.length });
     used += value.length;
     return { block, text, value, duplicate, key };

@@ -436,3 +436,11 @@ CREATE INDEX IF NOT EXISTS idx_usage_logs_project ON usage_logs(project_id);
 CREATE INDEX IF NOT EXISTS idx_session_handoffs_agent_status ON session_handoffs(from_agent, status);
 
 
+
+CREATE TABLE IF NOT EXISTS efficiency_snapshots (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  machine TEXT NOT NULL,
+  observed INTEGER NOT NULL,
+  payload TEXT NOT NULL,
+  PRIMARY KEY(project_id, machine)
+);

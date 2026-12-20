@@ -97,6 +97,7 @@ export const NAV_ICONS: Record<string, LucideIcon> = {
   '/knowledge': BookOpen,
   '/keys': KeyRound,
   '/providers': Hexagon,
+  '/insights': BarChart3,
   '/usage': BarChart3,
   '/quality': ShieldCheck,
   '/conductor': Target,

@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>Cortex · Hiệu suất AI</title>
+<style>
+*{box-sizing:border-box}body{--ink:#122e32;--muted:#536e70;--paper:#f4f6f5;--line:#dbe4e2;--green:#006b54;--warn:#ab512e;background:var(--paper);color:var(--ink);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;margin:0}
+header{background:#0b3033;color:white}main,.top{width:min(1360px,93%);margin:auto}.top,.row,nav,.filter,.metric,.key,.switch{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.top{height:70px;gap:32px}.logo{font-size:22px;letter-spacing:-.7px;font-weight:680;display:flex;align-items:center;gap:10px}.top small{margin-left:auto;color:#bfdbd6}nav{height:100%;gap:24px}button,select,input{font:inherit;color:inherit;cursor:pointer}button,select{background:white;border:1px solid var(--line);border-radius:8px;padding:8px 13px}button:hover,select:hover{border-color:#67948a}nav button{height:100%;border:0;background:transparent;border-radius:0;border-bottom:3px solid transparent;color:#bfd2d1;padding:4px 0 0}nav .on{border-color:#8debc6;color:white}
+h1,h2,p{margin:0}h1{font-size:clamp(25px,3vw,36px);font-weight:620;letter-spacing:-1.2px;line-height:1.25}h2{font-size:18px;letter-spacing:-.35px;font-weight:650}main{padding:32px 0 44px}.row{justify-content:space-between}.title{margin-bottom:20px}.title p{margin-top:5px}.switch{padding:4px;gap:3px;background:#e2ebe8;border-radius:11px}.switch button{background:none;border:0;padding:7px 14px;color:#405d5b}.switch .on{background:white;box-shadow:0 1px 4px #1232;color:var(--ink);font-weight:600}
+p,small,.dim,label{color:var(--muted)}small{font-size:12px}label{font-size:12px;min-width:0;flex:1}select{display:block;width:100%;color:var(--ink);text-overflow:ellipsis;margin-top:4px;font-size:14px}.filter{align-items:end;margin-bottom:18px}.filter button{background:none}.panel,.metrics{background:white;border:1px solid var(--line);border-radius:14px;min-width:0;margin-bottom:16px}.metrics{display:grid;grid-template-columns:repeat(4,1fr);padding:20px 0}.metric{border-right:1px solid var(--line);padding:0 22px;align-items:start;flex-direction:column;gap:3px}.metric:last-child{border:0}.metric strong{font-size:clamp(23px,2.6vw,33px);font-weight:620;line-height:1.4;letter-spacing:-.9px}.metric span{font-size:13px;color:var(--muted)}.cols{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(300px,1fr);gap:16px}.panel{padding:21px 23px}.panel p{font-size:13px;margin:4px 0}.panel select{width:auto;margin:0;font-size:13px}.panel.green{background:#103e3e;color:white;border:0;display:flex;flex-direction:column}.green small,.green p{color:#ccded9}.green strong{font-size:39px;font-weight:560;color:#abf1d2;letter-spacing:-1.3px}.green hr{width:100%;border:0;border-top:1px solid #3b6262;margin:16px 0}.green button{background:transparent;color:white;border-color:#68918b;margin-top:auto;align-self:start}.green h2{margin-bottom:6px}
+.bar{display:grid;grid-template-columns:110px minmax(30px,1fr) 94px;gap:13px;align-items:center;margin:21px 0}.bar b{text-align:right;font-size:14px}.track{height:26px;background:#f1f5f4;border-radius:4px;overflow:hidden;display:flex}.track i{height:100%;display:block;background:#087b65}.track i.cache{background:#aedfd0}.track i.out{background:#d58b49}.key{font-size:12px;color:var(--muted);gap:18px;margin-top:13px}.key span:before{content:'';display:inline-block;width:9px;height:9px;background:var(--c);border-radius:2px;margin-right:6px}.scroller{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap;margin-top:14px;text-align:right}td,th{border-top:1px solid #e5ebea;padding:12px 10px}th{font-weight:520;font-size:12px;color:var(--muted);background:#f9fbfa}td:first-child,th:first-child{text-align:left;padding-left:8px}td small{display:block}td b{font-weight:600}.tag{padding:4px 9px;color:#185949;background:#e4f4ed;border-radius:6px;font-size:12px}.low{color:#84441f;background:#fbefdf}.good{color:var(--green)}.bad{color:var(--warn)}.empty{padding:35px 12px;text-align:center}.note{margin:14px 0 0;padding:13px 16px;background:#f1f6f4;border-radius:8px;font-size:13px;color:#3c5a57}details{margin:16px 0}summary{cursor:pointer;font-weight:600}code{font-size:12px;overflow-wrap:anywhere}.fit{max-height:480px;overflow:auto}.fit th{position:sticky;top:0}.chart{display:flex;align-items:end;height:180px;gap:6px;overflow:auto;padding-top:16px}.day{display:flex;min-width:55px;flex:1;flex-direction:column;height:100%;justify-content:flex-end;text-align:center;font-size:11px}.day i{background:#19856b;display:block;margin:3px auto;width:72%;max-width:65px;border-radius:5px 5px 0 0}
+@media(max-width:880px){.cols{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr;row-gap:20px}.metric:nth-child(2){border:none}.top{height:auto;padding-top:13px;gap:8px}nav{order:3;width:100%;height:46px;gap:14px;font-size:13px}.filter{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.green button{margin-top:12px}.metric{padding:0 13px}.panel{padding:16px}main{padding-top:21px}.bar{grid-template-columns:74px 1fr 75px;font-size:12px;gap:6px}.bar b{font-size:12px}.switch button{font-size:12px;padding:7px 9px}.top small{font-size:11px}.key{gap:9px}}
+</style>
+<header><div class="top"><div class="logo"><svg width="30" height="30" viewBox="0 0 32 32" fill="none" stroke="#95ebc9" stroke-width="4"><path d="M25 7a13 13 0 1 0 1 17M24 13a7 7 0 1 0-1 7"/></svg>Cortex</div>
+<nav id="tabs"><button data-v="memory">Trí nhớ</button><button data-v="overview">Hiệu suất</button><button data-v="route">Chọn model</button><button data-v="log">Nhật ký</button></nav><small id="updated"></small></div></header>
+<main>
+<div class="row title"><div><h1 id="title"></h1><p id="sub"></p></div><div id="sources" class="switch"><button data-v="live">Thực tế</button><button data-v="ab2">Cùng đề bài</button><button data-v="team">Làm theo nhóm</button></div></div>
+<div class="filter" id="filters"></div><div id="body"></div>
+<details class="panel"><summary>Cách đo và giới hạn</summary>
+<p>Thực tế tính theo lượt yêu cầu đã kết thúc. Không có dữ liệu khi hook bị tắt, không được tin cậy, bị ngắt hoặc chạy ngoài dự án cấu hình. Model chưa rõ không được dùng để gợi ý tự động. Thời gian gồm cả công cụ, chờ và suy luận. P50 là trung vị. P90 là mốc mà 90% số lượt không vượt quá. Tốc độ đầu ra trung bình theo lượt khác tốc độ giải mã của GPU.</p>
+<p>Token mới = tổng trừ đọc cache, vẫn gồm ghi cache và đầu ra. Chỉ cộng lượt có số đo. Các CLI đếm khác nhau. Dấu — là thiếu dữ liệu. Chỉ báo đạt khi có bộ chấm hoặc đánh giá thủ công. Đọc đúng đường dẫn gợi ý không chứng minh AI hiểu code.</p>
+<p>Cùng đề bài lấy 54 lượt chính trong AB2 ngày 19/12/2026. A không tự cấp ngữ cảnh, B cấp đường dẫn, C cấp đoạn mã chọn lọc. Mỗi agent chạy mỗi bài một lần mỗi cấu hình. So sánh A và C ghép đúng dự án, agent, model và bài. Bốn bài đã được dùng để phát triển C, hai bài bổ sung là house và routes.</p>
+<p>Làm theo nhóm dùng AB4, AB5 và AB6 ngày 20/12/2026. AB6 chỉ có bài chợ. Mỗi hàng gồm cả các lần thử lại trong phương án chính. Tổng thời gian bằng thời gian worker cộng lượt reviewer lâu nhất mỗi vòng, không gồm thời gian chạy test hay điều phối. AB5 không tính các bản thử sơ bộ. Can thiệp thủ công, cấu hình máy và tải có thể làm lệch kết quả.</p>
+<p>Thống kê theo ngày dùng múi giờ của máy. Dữ liệu chỉ lưu trên máy. Mở lại tệp sau lượt mới hoặc chạy <code>cortex-efficiency --html</code> để làm mới. Dùng <code>cortex-efficiency --list</code> để lấy mã lượt và <code>cortex-efficiency --rate ID pass --kind plan</code> hoặc <code>fail</code> để chấm.</p></details>
+</main>
+<script>
+const data=/*CORTEX_DATA*/;
+const $=id=>document.getElementById(id),fmt=(n,f=0)=>Number.isFinite(n)?n.toLocaleString('vi-VN',{maximumFractionDigits:f}):'—',
+esc=x=>String(x??'—').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),
+pct=(a,b)=>b?fmt(a*100/b,1)+'%':'—',sec=ms=>Number.isFinite(ms)?fmt(ms/1000,2)+' s':'—',
+when=ts=>new Date(ts*1000).toLocaleString('vi-VN',{dateStyle:'short',timeStyle:'short'}),
+names={claude:'Claude Code',codex:'Codex',antigravity:'Antigravity',unbound:'Unbound',team:'Cả nhóm','cortex-hub':'Cortex Hub',plan:'Lập kế hoạch',routine:'Việc thường',code:'Lập trình',review:'Review',test:'Kiểm thử',research:'Nghiên cứu',other:'Khác',mixed:'Nhiều model','?':'Chưa rõ','local/qwen4-unbound8-clone':'Unbound 1.4 8-bit',market:'Chợ',freeze:'Khóa giao dịch',field:'Cây lớn'},
+name=x=>esc(names[x]??x),count=(a,key)=>a.filter(x=>Number.isFinite(x[key])&&(key==='total'||x[key]>0)).length,
+sum=(a,k)=>{const b=a.map(r=>r[k]).filter(Number.isFinite);return b.length?b.reduce((x,y)=>x+y,0):null},
+quant=(a,k,p=.5)=>{const b=a.map(r=>r[k]).filter(Number.isFinite).sort((a,b)=>a-b);return !b.length?null:p===.5?(b[Math.floor((b.length-1)/2)]+b[Math.floor(b.length/2)])/2:b[Math.ceil(p*b.length)-1]},
+groups=(a,fn)=>{const m=new Map; for(const r of a){let k=fn(r);if(!m.has(k))m.set(k,[]);m.get(k).push(r)}return [...m]},
+graded=a=>a.filter(x=>['pass','fail'].includes(x.quality)),passed=a=>a.filter(x=>x.quality==='pass').length,
+score=a=>graded(a).length?passed(a)+' / '+graded(a).length:'—',
+datestr=ts=>new Date(ts*1000).toLocaleDateString('sv-SE'),
+panel=(s,cls='')=>'<section class="panel '+cls+'">'+s+'</section>',
+table=(heads,rows)=>'<div class="scroller fit"><table><thead><tr>'+heads.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>',
+empty=s=>panel('<div class="empty"><h2>Chưa có lượt phù hợp</h2><p>'+s+'</p></div>'),
+agent=r=>'<b>'+name(r.ide)+'</b><small>'+name(r.model)+(r.effort?' · '+esc(r.effort):'')+'</small>',
+metric=(k,v,t)=>'<div class="metric"><span>'+k+'</span><strong>'+v+'</strong><small>'+t+'</small></div>',
+key=r=>JSON.stringify([r.ide,r.model,r.effort,r.version]),
+tag=(s,ok=false)=>'<span class="tag '+(ok?'':'low')+'">'+s+'</span>';
+for(const r of data.rows){
+ r.model=r.model||'?';r.kind=r.kind||'other';r.version=r.version||'?';r.day=datestr(r.ts);
+ if(r.usage){[r.total,r.cache]=r.usage;r.fresh=r.total-r.cache}
+ if(r.wall_ms>0&&Number.isFinite(r.output))r.speed=r.output*1000/r.wall_ms
+}
+let source='live',page='memory',filters={},axis='fresh';
+$('updated').textContent='Cục bộ  ·  '+when(data.time);
+function choose(id,fn){$(id).onclick=e=>{if(e.target.dataset.v)fn(e.target.dataset.v)}}
+choose('tabs',v=>{page=v;if(v==='memory'){source='live';filters={}}draw()});choose('sources',v=>{source=v;if(v!=='live'&&page==='memory')page='overview';filters={};draw()});
+function filterUI(a){
+ const fields=source==='team'?{case:'Bài toán',version:'Phiên bản'}:{project:'Dự án',ide:'Agent',model:'Model',kind:'Loại việc',version:'Phiên bản',...(source==='live'?{period:'Thời gian'}:{case:'Bài toán'})};
+ $('filters').innerHTML=Object.entries(fields).map(([k,v])=>'<label>'+v+'<select data-key="'+k+'"><option value="">Tất cả</option>'+
+ (k==='period'?['7','30','90']:[...new Set(a.map(r=>r[k]).concat(k==='project'&&source==='live'?data.projects.map(p=>p.name):[]))].sort()).map(x=>'<option value="'+esc(x)+'" '+(filters[k]===x?'selected':'')+'>'+name(x)+(k==='period'?' ngày':'')+'</option>').join('')+'</select></label>').join('')+'<button id="reset">Đặt lại</button>';
+ $('filters').onchange=e=>{filters[e.target.dataset.key]=e.target.value;draw()};$('reset').onclick=()=>{filters={};draw()};
+ return a.filter(r=>Object.entries(filters).every(([k,v])=>!v||(k==='period'?r.ts>=data.time-86400*Number(v):r[k]===v)))
+}
+function compare(a){
+ const live=source==='live',group=source==='team';
+ let pairs=[],prior='A',after='C';
+ if(live){
+   const days=Number(filters.period||7),cut=data.time-days*86400;
+   const b=data.rows.filter(r=>r.dataset==='live'&&r.ts>=cut-days*86400&&Object.entries(filters).every(([k,v])=>k==='period'||!v||v===r[k]));
+   for(const [,g] of groups(b,r=>JSON.stringify([r.project,r.ide,r.model,r.effort,r.kind]))){
+     const old=g.filter(r=>r.ts<cut&&r.fresh!=null),recent=g.filter(r=>r.ts>=cut&&r.fresh!=null);
+     if(old.length>=5&&recent.length>=5&&g[0].model!=='?')pairs.push([quant(old,'fresh'),quant(recent,'fresh')])
+   }
+   prior=days+' ngày trước';after=days+' ngày gần nhất'
+ }else{
+  if(group){const v=[...new Set(a.map(x=>x.version))].sort();prior=v.at(-2);after=v.at(-1)}
+  for(const [,g] of groups(a,r=>JSON.stringify([r.project,r.ide,r.model,r.case]))){
+    const l=g.find(x=>x.version===prior),h=g.find(x=>x.version===after);if(l&&h)pairs.push([l.fresh,h.fresh])
+  }
+ }
+ const s=i=>pairs.reduce((n,p)=>n+p[i],0),d=s(0)?(s(1)-s(0))/s(0):null;
+ return panel('<h2>Thay đổi qua thời gian</h2><small>'+(prior&&after?esc(prior)+' → '+esc(after):'Chọn ít nhất hai phiên bản')+'</small><strong>'+(d==null?'Chưa đủ mẫu':(d>0?'+':'')+fmt(d*100,1)+'%')+'</strong><p>Token mới · '+pairs.length+(live?' nhóm tương đồng':' cặp cùng đề')+'</p><hr><p>'+(d==null?(live?'Cần 5 lượt đo mỗi kỳ cho cùng dự án, model, mức suy luận và loại việc.':'Bỏ lọc phiên bản để ghép cùng bài.'):fmt(s(0))+' → '+fmt(s(1))+' token mới. '+(live?'Tổng các trung vị, chưa kiểm soát độ khó.':'Tổng theo cặp. Kiểm tra thêm tỷ lệ đạt trước khi chọn.'))+'</p><button id="recommend">Xem gợi ý phân việc →</button>','green')
+}
+function chart(a){
+ const live=source==='live',g=groups(a,r=>live?r.day:r.version).sort(([a],[b])=>a.localeCompare(b));
+ const titles={fresh:'Token mới',total:'Tổng token',wall_ms:'Thời gian',speed:'Token ra / giây',pass:'Tỷ lệ đạt'};
+ const rows=g.map(([label,b])=>({label,b,v:axis==='pass'?(graded(b).length?100*passed(b)/graded(b).length:null):quant(b,axis)}));
+ const max=axis==='pass'?100:Math.max(1,...rows.map(r=>r.v||0));
+ const show=n=>n==null?'—':axis==='wall_ms'?sec(n):fmt(n,axis==='speed'||axis==='pass'?1:0)+(axis==='pass'?'%':'');
+ const title='<div class="row"><h2>'+(live?'Theo ngày':'Theo phiên bản')+'</h2><select aria-label="Chỉ số" id="axis">'+Object.entries(titles).map(([k,v])=>'<option value="'+k+'" '+(axis===k?'selected':'')+'>'+v+'</option>').join('')+'</select></div><p>'+(axis==='pass'?'Chỉ tính lượt đã chấm':'Trung vị mỗi lượt có dữ liệu')+' · '+(live?'ngày có hoạt động':'so sánh cùng phạm vi bài')+'</p>';
+ const bars=live?'<div class="chart">'+rows.map(({label,b,v})=>'<div class="day" title="'+label+' · '+b.length+' lượt">'+show(v)+'<i style="height:'+100*v/max+'%"></i>'+label.slice(5)+'</div>').join('')+'</div>':rows.map(({label,b,v})=>'<div class="bar"><span><b>'+esc(label)+'</b> · '+b.length+' lượt</span><div class="track"><i style="width:'+100*v/max+'%"></i></div><b>'+show(v)+'</b></div>').join('');
+ return panel(title+bars+'<div class="note">'+(source==='ab2'?'A · Không tự chèn &nbsp; / &nbsp; B · Đường dẫn &nbsp; / &nbsp; C · Trích đoạn mã':live?'Lượt dài có thể bao gồm thời gian chờ công cụ.':'AB6 chỉ chạy bài Chợ. Lọc bài Chợ để so cả ba phiên bản.')+'</div>')
+}
+function coverage(a){
+ return panel('<h2>Độ phủ đo lường</h2><p>Mức sẵn sàng trong phạm vi lọc. Chưa ghi nhận lượt không đồng nghĩa agent đang tắt.</p>'+table(['Nguồn','Lượt','Biết model','Có token','Đã chấm','Lần gần nhất'],['codex','claude','unbound','antigravity'].filter(x=>!filters.ide||x===filters.ide).map(ide=>{
+  const z=a.filter(r=>r.ide===ide);
+  return [name(ide),z.length,z.filter(r=>!['?','mixed'].includes(r.model)).length,count(z,'total'),graded(z).length,z.length?when(Math.max(...z.map(r=>r.ts))):'Chưa có lượt']
+ }))+'<p>Dùng [plan] cho kế hoạch và [routine] cho việc thường. Nhãn này chỉ phân nhóm, không quyết định model chạy.</p>')
+}
+function overview(a){
+ if(!a.length)return empty('Chọn nguồn cùng đề bài để xem benchmark hoặc chờ một lượt hook hoàn tất.')+(source==='live'?coverage(a):'');
+ const measured=count(a,'total'),live=source==='live';
+ const cards=metric('Lượt ghi nhận',fmt(a.length),measured+' có số đo token')+metric('Token mới',fmt(sum(a,'fresh')),'Tổng '+fmt(sum(a,'total'))+' gồm cache')+metric('Thời gian P50',sec(quant(a,'wall_ms')),'P90 · '+sec(quant(a,'wall_ms',.90)))+metric('Tỷ lệ đạt',pct(passed(a),graded(a).length),graded(a).length+' / '+a.length+' lượt được chấm');
+ const lines=groups(a,r=>key(r)+(source==='team'?r.case:'')).map(x=>x[1]).sort((a,b)=>a[0].ide.localeCompare(b[0].ide)||a[0].version.localeCompare(b[0].version));
+ const main=table(['Agent / model','Bản','Lượt','Đạt / chấm','Có token','Tổng token','Đọc cache','Token mới','P50','P90','Token ra/s ¹'],lines.map(g=>[source==='team'?name(g[0].case):agent(g[0]),esc(g[0].version),g.length,score(g),count(g,'total'),fmt(sum(g,'total')),fmt(sum(g,'cache')),fmt(sum(g,'fresh')),sec(quant(g,'wall_ms')),sec(quant(g,'wall_ms',.9)),fmt(quant(g,'speed'),1)]));
+ let hooks='';
+ if(live){
+  const b=a.filter(x=>x.count!=null),c=b.filter(x=>x.count>0);
+  hooks=panel('<h2>Ngữ cảnh trước khi xử lý</h2><p>'+b.length+' lượt có hook tra cứu. Độ khớp tính trên '+c.length+' lượt được gợi ý.</p>'+table(['Có kết quả Hub','Có gợi ý','Đọc khớp','Sửa khớp','Tra cứu P50','Chạm file đầu P50','Lần chặn'],[[b.filter(r=>r.source==='hub').length,c.length,pct(count(c,'read'),c.length),pct(count(c,'edited'),c.length),fmt(quant(b,'lookup'))+' ms',sec(quant(c,'first_hit_ms')),fmt(sum(b,'blocked'))]]))
+ }
+ return '<div class="metrics">'+cards+'</div><div class="cols">'+chart(a)+compare(a)+'</div>'+panel('<h2>Đối chiếu hiệu suất</h2>'+main+'<p>¹ Trung vị đầu ra chia cho thời gian trọn lượt. Giữ cùng công cụ và cùng đề khi đánh giá tốc độ.</p>')+hooks+(live?coverage(a):'')
+}
+function routing(a){
+ const live=source==='live';
+ const rules=panel('<h2>Chọn theo việc, ưu tiên chất lượng</h2><p>Kế hoạch và kiến trúc cần model đã được kiểm chứng, có người duyệt. Việc thường ưu tiên P50 thấp trong số model qua ngưỡng. Khi chưa đủ mẫu, giữ người điều phối quyết định.</p><div class="note">Gợi ý chỉ dùng các lượt thực tế có loại việc được xác nhận bằng nhãn hoặc chấm thủ công. Mỗi nhóm tách theo dự án, loại việc, agent, model, mức suy luận và phiên bản. Xét 30 lượt gần nhất trong phạm vi lọc. Cần ít nhất 10 lượt đã chấm, độ phủ chấm ≥ 80%, đạt ≥ 90% và cận dưới Wilson 95% ≥ 70%. Riêng lập kế hoạch cần 20 lượt và đạt ≥ 95%. Đây là ngưỡng thử nghiệm, không tự đổi model.</div>');
+ if(!live)return rules+panel('<h2>Không dùng benchmark để tự phân việc</h2><p>Các đề sửa lỗi chưa đo năng lực lập kế hoạch. Chọn Thực tế để xem dữ liệu đã xác nhận.</p>');
+ const sections=[];
+ for(const kind of [...new Set(['plan','routine',...a.map(r=>r.kind)])]){
+   const g=a.filter(x=>x.kind===kind),need=kind==='plan'?20:10;
+   const list=groups(g,r=>JSON.stringify([r.project,key(r)])).map(([,z])=>{
+    const b=z.filter(r=>['tag','user'].includes(r.classification)).sort((a,b)=>b.ts-a.ts).slice(0,30);
+    const q=graded(b),n=q.length,p=n?passed(q)/n:0,k=1.96**2;
+    const lower=n?(p+k/(2*n)-1.96*Math.sqrt((p*(1-p)+k/(4*n))/n))/(1+k/n):null;
+    const ms=quant(q.filter(r=>r.quality==='pass'),'wall_ms'),f=quant(q,'fresh');
+    const reason=['?','mixed'].includes(z[0].model)?'Thiếu model':n<need?'Cần thêm '+(need-n)+' lượt chấm':n/b.length<.8?'Độ phủ thấp':p<(kind==='plan' ? .95 : .9)||lower<.7?'Chưa đạt chuẩn':!ms?'Thiếu thời gian':'';
+    return {r:z[0],n,p,lower,ms,f,reason,den:b.length}
+   }).sort((a,b)=>a.r.project.localeCompare(b.r.project)||Number(!!a.reason)-Number(!!b.reason)||(kind==='plan'?b.lower-a.lower:0)||a.ms-b.ms);
+   const chosen=new Set;
+   sections.push(panel('<h2>'+name(kind)+'</h2><p>'+g.length+' lượt ghi nhận · Dùng nhãn ['+esc(kind)+'] đầu yêu cầu hoặc chấm lại từ nhật ký.</p>'+(list.length?table(['Agent / model','Dự án','Bản','Chấm / nhãn','Đạt','Cận dưới','P50 khi đạt','Token mới P50','Đề xuất'],list.map(({r,n,p,lower,ms,f,reason,den})=>{
+      let msg=reason||'Đạt ngưỡng';if(!reason&&!chosen.has(r.project)){msg=kind==='plan'?'Ưu tiên + duyệt':'Ưu tiên';chosen.add(r.project)}
+      return [agent(r),name(r.project),esc(r.version),n+' / '+den,n?pct(p,1):'—',pct(lower,1),sec(ms),fmt(f),tag(msg,!reason)]
+   })):'<div class="note">Chưa có dữ liệu. Cần '+need+' lượt đã chấm cho mỗi model.</div>')))
+ }
+ return rules+sections.join('')
+}
+function log(a){
+ return panel('<h2>Chi tiết từng lượt</h2><p>'+a.length+' lượt · '+(source==='live'?'Đánh giá thủ công bằng lệnh bên dưới. Phân loại tự đoán không được dùng để gợi ý phân việc.':'Dữ liệu thử nghiệm lưu riêng với lượt thực tế.')+'</p>'+table(['Thời điểm / ID','Agent','Dự án','Việc / Bài','Bản','Mới','Cache','Đầu ra','Thời gian','Kết quả','Ghi chú đã cấp','Phản hồi'],[...a].sort((a,b)=>b.ts-a.ts).map(r=>[when(r.ts)+'<small>'+esc(r.id)+'</small>',agent(r),name(r.project),name(r.case||r.kind)+(r.classification==='inferred'?' · dự đoán':''),esc(r.version),fmt(r.fresh),fmt(r.cache),fmt(r.output),sec(r.wall_ms),r.quality==='pass'?tag('Đạt',true):r.quality==='fail'?tag('Trượt'):r.completed===false?'Lỗi chạy':'Chưa chấm',esc(r.recall?.join(', ')||'—'),esc(r.feedback)]))+'<p><code>cortex-efficiency --rate ID pass --kind routine</code> · Dùng fail nếu chưa đạt. Dùng unknown để thu hồi đánh giá.</p>')
+}
+const topics={deploy:'Triển khai',test:'Kiểm thử',architecture:'Kiến trúc',setup:'Thiết lập',market:'Chợ',fix:'Sửa lỗi',note:'Ghi chú'};
+const topic=x=>esc(topics[x]||x);
+const recalled=r=>r.recall?.length>0,known=r=>r.topics?.length||recalled(r)||r.stale?.length,
+totalBy=(a,k)=>a.reduce((n,r)=>n+(r[k]||0),0),feedback=(a,k)=>a.filter(x=>x.feedback===k).length;
+function memory(a){
+ const projects=data.projects.filter(p=>!filters.project||filters.project===p.name),notes=projects.flatMap(p=>p.facts.map(f=>({...f,project:p.name})));
+ const listened=a.filter(r=>Array.isArray(r.recall)),eligible=listened.filter(known),used=eligible.filter(recalled);
+ const grade=a.filter(r=>['used','miss','repeat','asked'].includes(r.feedback));
+ const facts=metric('Ghi chú có nguồn',notes.length,projects.length+' dự án · hiện có')+metric('Đã gợi lại',used.length+' / '+eligible.length,'Lượt có chủ đề hoặc file khớp')+metric('Từ agent khác',used.filter(x=>x.cross?.length).length,'Lượt nhận kiến thức chéo')+metric('Xác nhận hữu ích',pct(feedback(grade,'used'),grade.length),grade.length+' lượt có phản hồi');
+ function cohort(k,b){
+ const z=b.filter(known),u=z.filter(recalled),g=b.filter(r=>['used','miss','repeat','asked'].includes(r.feedback));
+ return [esc(k),b.length,z.length,pct(u.length,z.length),u.filter(r=>r.cross?.length).length,u.filter(r=>r.source_reads?.length).length,u.filter(r=>r.mentioned?.length).length,
+ b.filter(r=>r.stale?.length).length,feedback(g,'used')+' / '+g.length,feedback(g,'asked'),feedback(g,'repeat'),fmt(quant(u,'fresh'))]
+ }
+ const headings=['Dự án','Lượt','Có chủ đề','Gợi lại','Khác AI','Đọc nguồn','Dẫn ID','Nguồn đổi','Hữu ích','Hỏi lại','Lặp lỗi','Mới P50'];
+ const checks=projects.flatMap(p=>[...new Map((p.checks||[]).map(c=>[c.day,c])).values()].map(c=>({...c,name:p.name}))).sort((x,y)=>y.ts-x.ts)
+ const probes=panel('<h2>Kiểm tra gợi nhớ định kỳ</h2><p>Kiểm tra tự động khi làm mới báo cáo, tối đa mỗi giờ nếu số ghi chú không đổi. Mỗi ngày giữ kết quả gần nhất trên bảng. Đây là phép thử truy xuất nội bộ, không phải đánh giá câu trả lời của model.</p>'+table(['Dự án','Ngày','Tìm được / nguồn','Tỷ lệ','Nguồn đổi','Không tìm thấy'],checks.map(c=>[esc(c.name),esc(c.day),c.good+' / '+c.notes,pct(c.good,c.notes),c.stale,c.missing])))
+ const projectTable=table(headings,projects.map(p=>cohort(p.name,listened.filter(r=>r.project===p.name))));
+ const weeks=groups(listened,r=>{const d=new Date(r.ts*1000);d.setDate(d.getDate()-(d.getDay()+6)%7);return datestr(d.getTime()/1000)}).sort(([a],[b])=>b.localeCompare(a))
+ const weekly=weeks.length?table(['Tuần từ',...headings.slice(1)],weeks.map(([k,b])=>cohort(k,b))):'<div class="note">Chưa có lượt thực tế từ khi bật theo dõi bộ nhớ. Tuần đầu là mốc so sánh. Không dùng benchmark để lấp lịch sử.</div>';
+ const graph=table(['Dự án / chủ đề','Nguồn','Tác giả','File liên kết','Gợi lại','Agent nhận','Hữu ích ¹'],notes.map(f=>{
+ const u=listened.filter(x=>x.project===f.project&&x.recall.includes(f.id));return ['<b>'+esc(f.title)+'</b><small>'+esc(f.project)+' · '+topic(f.topic)+'</small>',esc(f.ref)+' · '+esc(f.sha.slice(0,9))+'<small>'+esc(f.id)+'</small>',name(f.author),f.files,u.length,[...new Set(u.map(x=>name(x.ide)))].join(', ')||'—',feedback(u,'used')]}))
+ const sources=table(['Agent','Lượt','Ghi memory','Ghi kiến thức','Tra memory','Tra kiến thức','Tra graph','Tra ghi chú','Lượt có câu hỏi ²'],groups(listened,r=>r.ide).map(([k,b])=>[name(k),b.length,...['memory_writes','knowledge_writes','memory_queries','knowledge_queries','graph_queries','note_queries'].map(f=>totalBy(b,f)),b.filter(r=>r.question_signal).length]))
+ return '<div class="metrics">'+facts+'</div>'+panel('<h2>Trí nhớ qua từng dự án</h2><p>Mỗi dự án dùng kho riêng. So sánh trong cùng dự án, loại việc và model để giảm nhiễu.</p>'+projectTable+'<div class="note">Gợi lại là hook đã cấp ghi chú. Đọc nguồn hoặc nhắc ID là dấu hiệu sử dụng. Chỉ phản hồi của anh mới xác nhận hữu ích, hỏi lại hay lặp lỗi. 0 phản hồi chưa chứng minh không có lỗi.</div>')+panel('<h2>Tiến triển theo tuần</h2><p>Mục tiêu là ít hỏi lại và lặp lỗi hơn, trong khi tỷ lệ hữu ích tăng. Mới P50 là trung vị token mới ở lượt có gợi lại.</p>'+weekly)+probes+panel('<h2>Liên kết kiến thức</h2><p>Kho hiện tại lọc theo dự án. Lượt nhận lọc theo thời gian và agent.</p>'+graph+'<p>¹ Phản hồi tính cho cả lượt, có thể liên quan nhiều ghi chú. Kiểm tra nguồn khi truy xuất, ẩn nội dung có nguồn đã thay đổi.</p>')+panel('<h2>Đóng góp qua các agent</h2><p>Đếm lời gọi Cortex kết thúc mà hook quan sát được và có mã dự án khớp. Các công cụ chạy ngoài hook không nằm trong bảng.</p>'+sources+'<p>² Dấu hiệu tự động khi câu trả lời có dấu hỏi và nhắc chủ đề vừa gợi. Cần đọc lại để xác nhận.</p><div class="note">Trong Nhật ký, lấy ID rồi chạy <code>cortex-efficiency --feedback ID used</code>. Thay used bằng asked nếu AI hỏi lại, repeat nếu lặp lỗi, miss nếu thiếu thông tin, unknown nếu muốn thu hồi.</div>')
+}
+
+function draw(){
+ for(const id of ['tabs','sources'])for(const b of $(id).children){const on=b.dataset.v===(id==='tabs'?page:source);b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)}
+ $('title').textContent={memory:'Trí nhớ dự án',overview:'Hiệu suất trợ lý AI',route:'Phân việc theo năng lực',log:'Nhật ký đánh giá'}[page];
+ $('sub').textContent={live:'Lịch sử thực tế trên máy · chỉ tính lượt đã kết thúc',ab2:'Thử nghiệm có đối chứng · 6 bài sửa lỗi · 19/12/2026',team:'Xóm Nông Trại · Unbound và reviewer · 20/12/2026'}[source];
+ const a=filterUI(data.rows.filter(r=>r.dataset===source));
+ $('body').innerHTML=({overview,route:routing,log,memory})[page](a);
+ if($('axis'))$('axis').onchange=e=>{axis=e.target.value;draw()};
+ if($('recommend'))$('recommend').onclick=()=>{page='route';source='live';filters={};draw()}
+}
+draw()
+</script></html>

@@ -1,0 +1,24 @@
+/* Local integration preview, reusing Cortex Hub's dark palette. */
+body{color-scheme:dark;--ink:#f0f0f5;--muted:#a8adbf;--line:#292c39;--paper:#08090d;--green:#34d399;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header,.switch{background:#0f1117}.panel,.metrics,button,select{background:#12141d}
+select,button{border-color:#353849}.panel.green{background:linear-gradient(145deg,#21183b,#151520 80%);border:1px solid #483879}
+.green p,.green small{color:#cec3ee}.green strong,summary{color:#c4b5fd}.green button,.green hr{border-color:#514471}
+.switch{border:1px solid var(--line)}.switch button{color:var(--muted)}.switch .on{color:white;background:#6244d4}
+.track{background:#222737}.track i,.day i{background:linear-gradient(110deg,#7459eb,#ab86fa)}.note,th{background:#191d29;color:#bec4d6}th,td{border-color:var(--line)}
+.note{border-left:3px solid #9471fb}.top small{color:#aba6c5}.tag{background:#102f28;color:#6ee7b7}.tag.low{background:#352718;color:#fcd182}
+.logo svg{stroke:#a78bfa}nav button{color:#aaaec1}nav .on{border-color:#a78bfa}nav button:hover,button:hover,select:hover{border-color:#a78bfa}
+.metrics{background:transparent;border:none;gap:13px;padding:0}.metric,.metric:last-child,.metric:nth-child(2){padding:17px;background:#12141d;border:1px solid var(--line);border-radius:12px;min-width:0}.metric strong{font-family:'SF Mono',Menlo,monospace;font-size:clamp(20px,2.1vw,30px)}
+.title h1{font-size:28px}.title:before{content:"CORTEX HUB    /    PROJECT INSIGHTS    /    BẢN XEM TRƯỚC";font-weight:600;color:#b89aff;width:100%;font-size:11px;letter-spacing:.1em}
+@media(min-width:1020px){
+ header{position:fixed;inset:0 auto 0 0;width:198px;border-right:1px solid var(--line)}
+ .top{display:flex;flex-direction:column;width:100%;height:100%;align-items:stretch;flex-wrap:nowrap;padding:25px 14px;gap:26px}
+ .logo{padding:0 8px;font-size:21px}.logo:after{content:"Hub";color:#a78bfa;margin-left:-6px}
+ .top small{margin:0 auto 0 5px;font-size:11px}
+ nav{flex:1;display:flex;flex-direction:column;align-items:stretch;gap:6px;height:auto}
+ nav:before{content:"PHÂN TÍCH";font-size:11px;letter-spacing:.13em;color:#969cb1;margin:7px 12px}
+ nav button{height:44px;text-align:left;padding:0 15px;border:0;border-radius:8px;display:flex;align-items:center;gap:11px}
+ nav button:before{content:"";height:8px;width:8px;border-radius:3px;border:1px solid currentColor}
+ nav .on{background:#231f3b;color:#c4b5fd;font-weight:600}nav .on:before{background:#a78bfa}nav button:hover{background:#1d2031}
+ body{padding-left:198px}main{width:95%;max-width:1460px;padding-top:24px}
+}
+@media(max-width:1019px){.metric{padding:12px}.top{gap:12px}nav{gap:11px}.metric strong{font-size:20px}}

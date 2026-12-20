@@ -15,6 +15,7 @@ const navItems = [
   { href: '/knowledge', label: 'Knowledge' },
   { href: '/keys', label: 'API Keys' },
   { href: '/providers', label: 'LLM Providers' },
+  { href: '/insights', label: 'Insights' },
   { href: '/usage', label: 'Usage' },
   { href: '/quality', label: 'Quality' },
   { href: '/conductor', label: 'Conductor' },

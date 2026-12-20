@@ -10,7 +10,7 @@ import { allowedToolNames, MCP_TOOL_PERMISSIONS, publicOrigin, toolNameForPermis
 import { registerAllTools } from './tools/index.js'
 import { createPlan, treePlan } from './tools/conductor-lead.js'
 import { validateApiKey, invalidateTokenCache } from './middleware/auth.js'
-import { telemetryStorage } from './api-call.js'
+import { apiCall, telemetryStorage } from './api-call.js'
 import { appendHintBlocks, canAppendHints, noteLines, type FileNote } from './hint-blocks.js'
 import { claimTreeUpload, MAX_TREE_UPLOAD_BYTES, releaseTreeUpload } from './tree-upload.js'
 import type { Env } from './types.js'
@@ -226,6 +226,18 @@ function withFirstByte(body: ReadableStream<Uint8Array>): ReadableStream<Uint8Ar
 //
 // Stateless mode: each request gets a fresh transport + server.
 // enableJsonResponse: true allows simple request/response without SSE.
+app.post('/insights',bodyLimit({ maxSize:524288 }),async c => {
+  const auth = await validateApiKey(c.req.raw,c.env)
+  if (!auth.valid || !auth.keyId) return c.json({error:'Authentication required'},401)
+  const allowed = allowedToolNames(auth.permissions)
+  if (allowed && !allowed.has('cortex_quality_report')) return c.json({error:'Permission denied'},403)
+  const res = await apiCall({...c.env,API_KEY_OWNER:auth.agentId,API_KEY_ID:auth.keyId},'/api/insights',{
+    method:'POST',headers:{'Content-Type':'application/json'},body:await c.req.text(),
+    signal:AbortSignal.timeout(6000)
+  })
+  return new Response(res.body,{status:res.status,headers:{'Content-Type':'application/json'}})
+})
+
 app.all('/mcp', async (c) => {
   // ─── Auth: STRICT enforcement ──────────────────────────────────
   // ALL HTTP requests to /mcp MUST provide a valid Bearer token.

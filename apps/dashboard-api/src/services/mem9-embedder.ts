@@ -1,3 +1,4 @@
+import { pressure, normalBatch } from '../lib/embedding-pressure.js'
 /**
  * Mem9 Code Embedder Service
  *
@@ -482,12 +483,12 @@ async function embedProjectInternal(
   let written = 0
   let embedded = 0
   let reused = 0
-  const BATCH_SIZE = Math.max(1, Number(process.env['MEM9_BATCH_SIZE']) || 8)
+  const BATCH_SIZE = normalBatch()
   const BATCH_DELAY_MS = Math.max(0, Number(process.env['MEM9_BATCH_DELAY_MS']) || 0)
-  const totalBatches = Math.ceil(todo.length / BATCH_SIZE)
-
-  for (let batchIdx = 0; batchIdx < totalBatches; batchIdx++) {
-    const batch = todo.slice(batchIdx * BATCH_SIZE, (batchIdx + 1) * BATCH_SIZE)
+  // Slow background batches briefly when interactive requests arrive.
+  for (let offset = 0; offset < todo.length;) {
+    const batch = todo.slice(offset, offset + pressure.batchSize(BATCH_SIZE))
+    offset += batch.length
     const vectorsByHash = new Map<string, number[]>()
 
     try {
@@ -570,15 +571,15 @@ async function embedProjectInternal(
     }
 
     // Report progress over the whole branch: unchanged chunks are already done.
-    const progress = Math.round(((batchIdx + 1) / totalBatches) * 100)
+    const progress = Math.round((offset / todo.length) * 100)
     onProgress?.(progress, unchanged + written, wanted.length)
 
-    if (BATCH_DELAY_MS > 0 && batchIdx < totalBatches - 1) {
+    if (BATCH_DELAY_MS > 0 && offset < todo.length) {
       await new Promise<void>((r) => setTimeout(r, BATCH_DELAY_MS))
     }
   }
 
-  if (totalBatches === 0) onProgress?.(100, unchanged, wanted.length)
+  if (todo.length === 0) onProgress?.(100, unchanged, wanted.length)
 
   // 7. Drop the stale points, after the new ones are in: search never sees the
   // branch half-empty. When a chunk failed, its old point is the best this

@@ -24,7 +24,7 @@ export interface RunInput {
 }
 
 export interface RunOutput {
-  budget?: { input: number; requests: number; duplicates: number; savedChars: number; stopped: boolean };
+  budget?: { input: number; requests: number; peakRedirects?: number; duplicates: number; savedChars: number; stopped: boolean };
   exitCode: number | null;
   stdout: string;
   stderr: string;

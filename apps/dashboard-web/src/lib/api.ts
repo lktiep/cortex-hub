@@ -1353,3 +1353,20 @@ export async function getSystemInfo() {
   return apiFetch<SystemInfo>('/api/settings/system-info')
 }
 
+
+export type EfficiencyRow = {
+  day:string; ide:string; model:string; kind:string; effort:string
+  turns:number; measured:number; tokens:number; cached:number; timed:number; ms:number
+  graded:number; passed:number; checks:number; hits:number; stale:number; graph:number; memory:number
+}
+export function getInsights(projectId:string) {
+  return apiFetch<{
+    synced:number|null; rows:EfficiencyRow[]; configured:string[]
+    live:{inFlight:number; limit:number; waitingQueries:number; waitingBackground:number
+      joined:number; batch:number; models:string[]
+      lanes:{lane:string;count:number;errors:number;wait:number|null;service:number|null}[]}
+    jobs:{branch:string;status:string;progress:number;mem9_status:string|null;mem9_progress:number|null
+      created_at:string;started_at:string|null;completed_at:string|null;skipped:boolean
+      embedded:number|null;reused:number|null;unchanged:number|null;embedMs:number|null}[]
+  }>(`/api/insights?projectId=${encodeURIComponent(projectId)}`)
+}
