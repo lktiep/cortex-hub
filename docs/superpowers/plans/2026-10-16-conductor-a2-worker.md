@@ -514,7 +514,7 @@ scripts/cortex-agent.sh, cortex-agent.ps1  deprecation notice only
 | Executor | args | stdin | quota (best effort) | resetAt |
 |---|---|---|---|---|
 | claude | `-p --output-format stream-json --verbose --permission-mode auto` + `--model m` (W3) | prompt | `/usage limit\|rate limit\|hit your limit/i` in a `result` event with `is_error` or on stderr | `\|(\d{10})` epoch → ISO, else undefined (hub defaults to now + 1 h) |
-| codex | `exec --full-auto` + `-m m` + `-c model_reasoning_effort=<e>` when effort, then `-` | prompt | `/usage limit\|429\|rate limit/i` | undefined |
+| codex | `exec --sandbox workspace-write` + `-m m` + `-c model_reasoning_effort=<e>` when effort, then `-` | prompt | `/usage limit\|429\|rate limit/i` | undefined |
 | gemini | `-y` + `-m m` + `-p "Carry out the task given on stdin."` | prompt | `/RESOURCE_EXHAUSTED\|\b429\b/` | `parseResetsIn` if present |
 
 - **Shared rules:**
