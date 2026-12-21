@@ -7,6 +7,11 @@ on:
       - 'apps/dashboard-api/**'
       - 'apps/dashboard-web/**'
       - 'apps/hub-mcp/**'
+      # cortex-worker.mjs is built into the hub-mcp image (Dockerfile.hub-mcp) and
+      # served to `cw update`, so a worker-only change needs a rebuild too.
+      - 'apps/conductor-worker/**'
+      # A change to this workflow should build with it.
+      - '.github/workflows/docker.yml'
       - 'packages/**'
       - 'infra/Dockerfile.*'
       - 'infra/nginx-dashboard.conf'
