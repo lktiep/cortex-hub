@@ -558,7 +558,7 @@ error`:
 |---|---|---|---|
 | `agy` | `agy -p <prompt> --model <m> --output-format stream-json --mode accept-edits` (`CORTEX_AGY_MODE` overrides; `--dangerously-skip-permissions` only with `CORTEX_AGY_SKIP_PERMISSIONS=1`), `--effort`, `--print-timeout`; outside `auto` the prompt forbids shell commands, and a run ended by `denied_actions` fails as `agy stopped early: …` | exit 3, `result.status = "ERROR"` with "quota", `AGY_ERROR` with `RESOURCE_EXHAUSTED`/429; reset from `Resets in XhYmZs` | **Yes**, on this machine |
 | `claude` | `claude -p <prompt> --model <m> --permission-mode auto --output-format stream-json --verbose` | "usage limit" / "rate limit" text with a reset time | No — patterns best effort |
-| `codex` | `codex exec -m <m> --full-auto <prompt>` | "usage limit" / 429 text | No |
+| `codex` | `codex exec --sandbox workspace-write -m <m> -` | "usage limit" / 429 text | No |
 | `gemini` | `gemini -p <prompt> -m <m> -y` | `RESOURCE_EXHAUSTED` / 429 | No |
 
 Model lists: `agy models`; for the others, a configurable list with `*`

@@ -6,7 +6,7 @@ const QUOTA = /usage limit|429 Too Many Requests|rate limit (?:reached|exceeded)
 
 export function createCodexAdapter(opts: CliAdapterOpts = {}): EngineAdapter {
   const buildArgs: EngineAdapter['buildArgs'] = (i) => {
-    const args = ['exec', '--full-auto'];
+    const args = ['exec', '--sandbox', 'workspace-write'];
     if (i.model !== null) args.push('-m', i.model);
     if (i.effort !== null) args.push('-c', `model_reasoning_effort=${i.effort}`);
     args.push('-');

@@ -14,18 +14,18 @@ describe('codex buildArgs', () => {
   it('puts the prompt on stdin, never in args', () => {
     const b = codex.buildArgs({ prompt: 'multi\nline', model: null, effort: null }, 'linux');
     expect(b.stdin).toBe('multi\nline');
-    expect(b.args).toEqual(['exec', '--full-auto', '-']);
+    expect(b.args).toEqual(['exec', '--sandbox', 'workspace-write', '-']);
   });
   it('passes -m only when set', () => {
     expect(codex.buildArgs({ prompt: 'x', model: null, effort: null }, 'linux').args).not.toContain('-m');
     expect(codex.buildArgs({ prompt: 'x', model: 'm-1', effort: null }, 'linux').args).toEqual([
-      'exec', '--full-auto', '-m', 'm-1', '-',
+      'exec', '--sandbox', 'workspace-write', '-m', 'm-1', '-',
     ]);
   });
   it('adds -c model_reasoning_effort only when effort is set, before the trailing -', () => {
     expect(codex.buildArgs({ prompt: 'x', model: null, effort: null }, 'linux').args).not.toContain('-c');
     expect(codex.buildArgs({ prompt: 'x', model: 'm', effort: 'high' }, 'linux').args).toEqual([
-      'exec', '--full-auto', '-m', 'm', '-c', 'model_reasoning_effort=high', '-',
+      'exec', '--sandbox', 'workspace-write', '-m', 'm', '-c', 'model_reasoning_effort=high', '-',
     ]);
   });
   it('builds a win32 shell line without throwing', () => {
